@@ -11,16 +11,42 @@ struct LibraryView: View {
     @State private var path: [LibraryRoute] = []
 
     var body: some View {
+        ZStack {
+            navigation
+            if showPlayer {
+                PlayerView { showPlayer = false }
+                    .transition(.move(edge: .bottom))
+            }
+        }
+    }
+
+    private var navigation: some View {
         NavigationStack(path: $path) {
             root
                 .navigationDestination(for: LibraryRoute.self) { route in destination(route) }
         }
+        // 挂在栈上而不是根页面上，推入的页面才会同样让出底部。
+        .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
         .tint(Palette.accent)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder] + MusicImporter.supported,
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { library.importFiles(from: urls) }
         }
-        .fullScreenCover(isPresented: $showPlayer) { PlayerView() }
+    }
+
+    /// 播放页从底部滑入（原型 .player.open，.34s）。
+    private func openPlayer() {
+        withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34)) { showPlayer = true }
+    }
+
+    // MARK: - 迷你播放器（所有页面底部；点按进播放页）
+
+    @ViewBuilder private var miniPlayer: some View {
+        if player.current != nil {
+            MiniPlayerView()
+                .background(Palette.bg.ignoresSafeArea(edges: .bottom))
+                .onTapGesture(perform: openPlayer)
+        }
     }
 
     // MARK: - 根页面
@@ -145,7 +171,7 @@ struct LibraryView: View {
 
     private func play(_ index: Int, _ tracks: [Track], _ title: String) {
         player.setQueue(tracks, startAt: index, context: title)
-        showPlayer = true
+        openPlayer()
     }
 
     // MARK: - 导入进度（只在导入中显示，大标题下一行）

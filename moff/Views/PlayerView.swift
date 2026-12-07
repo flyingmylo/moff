@@ -5,7 +5,8 @@ import UIKit
 struct PlayerView: View {
     @Environment(PlayerStore.self) private var player
     @Environment(LibraryStore.self) private var library
-    @Environment(\.dismiss) private var dismiss
+    /// 收起请求（下滑超过 110）。
+    let dismiss: () -> Void
     @State private var scrub: Double?   // 拖动中的进度 0...1
     @State private var dragY: CGFloat = 0 // 下滑收起的位移
 
