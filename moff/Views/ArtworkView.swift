@@ -10,6 +10,14 @@ struct ArtworkView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
 
+    init(artwork: String? = nil, fallback: String = "", cornerRadius: CGFloat = 2) {
+        self.artwork = artwork
+        self.fallback = fallback
+        self.cornerRadius = cornerRadius
+        // 先用已解码的小图占位，大图解码完再替换：播放页滑入时不会先露出灰块。
+        _image = State(initialValue: ArtworkCache.placeholder(named: artwork))
+    }
+
     var body: some View {
         GeometryReader { geo in
             let side = geo.size.width
@@ -26,6 +34,7 @@ struct ArtworkView: View {
             }
             .frame(width: side, height: side)
             .task(id: "\(artwork ?? "")|\(Self.pixels(side, displayScale))") {
+                image = ArtworkCache.placeholder(named: artwork)   // 换曲时不残留上一首的封面
                 image = await ArtworkCache.image(named: artwork, maxPixel: Self.pixels(side, displayScale))
             }
         }
@@ -44,6 +53,17 @@ enum ArtworkCache {
         cache.totalCostLimit = 64 << 20
         return cache
     }()
+    /// 小尺寸（≤ 256px）的解码结果另存一份，供大尺寸解码期间占位。
+    private static let small: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 32 << 20
+        return cache
+    }()
+
+    static func placeholder(named name: String?) -> UIImage? {
+        guard let name else { return nil }
+        return small.object(forKey: name as NSString)
+    }
 
     static func image(named name: String?, maxPixel: Int) async -> UIImage? {
         guard let name, maxPixel > 0 else { return nil }
@@ -52,6 +72,7 @@ enum ArtworkCache {
         let url = URL.applicationSupportDirectory.appending(path: "Artwork").appending(path: name)
         guard let image = await downsample(url, maxPixel: maxPixel) else { return nil }
         cache.setObject(image, forKey: key, cost: maxPixel * maxPixel * 4)
+        if maxPixel <= 256 { small.setObject(image, forKey: name as NSString, cost: maxPixel * maxPixel * 4) }
         return image
     }
 
