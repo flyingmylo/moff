@@ -98,15 +98,10 @@ struct IconView: View {
     var size: CGFloat = 24
 
     var body: some View {
-        let shape = IconShape(icon: icon)
-        return Group {
-            if icon.isFilled {
-                shape.fill()
-            } else {
-                shape.stroke(style: StrokeStyle(lineWidth: 1.5 * size / 24, lineCap: .round, lineJoin: .round))
-            }
-        }
-        .frame(width: size, height: size)
+        // 统一用 fill 渲染（线图标先转成描边轮廊），避免 play / pause 切换时走不同分支产生渐变过渡。
+        IconShape(icon: icon)
+            .fill()
+            .frame(width: size, height: size)
     }
 }
 
@@ -114,6 +109,8 @@ private nonisolated struct IconShape: Shape {
     let icon: Icon
 
     func path(in rect: CGRect) -> Path {
-        icon.path.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24))
+        let path = icon.path.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24))
+        if icon.isFilled { return path }
+        return path.strokedPath(StrokeStyle(lineWidth: 1.5 * rect.width / 24, lineCap: .round, lineJoin: .round))
     }
 }
