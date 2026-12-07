@@ -5,17 +5,22 @@ import Observation
 @MainActor
 @Observable
 final class PlayerStore {
-    private(set) var queue: [Track] = []
+    private(set) var queue: [Track] = []        // 实际播放顺序
     private(set) var currentIndex = 0
     private(set) var isPlaying = false
     private(set) var currentTime: Double = 0
     private(set) var duration: Double = 0   // 当前 AVPlayerItem 的时长
+    private(set) var context = "歌曲"           // 队列来源（所在列表的标题）
+    var shuffle = false { didSet { if shuffle != oldValue { applyShuffle() } } }
+    var repeatAll = false
 
     /// 一首开始播放时回调（曲库记 playCount / lastPlayedAt）。
     var onTrackStarted: (@MainActor (Track) -> Void)?
 
     private let player = AVPlayer()
     private var endTask: Task<Void, Never>?
+    /// 未打乱时的顺序；关闭随机时按它恢复「接下来」的相对顺序。
+    private var original: [Track] = []
 
     var current: Track? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
 
@@ -53,9 +58,12 @@ final class PlayerStore {
     }
 
     /// 以所在列表为队列，从 index 开始播放（列表点即播）。
-    func setQueue(_ tracks: [Track], startAt index: Int) {
+    func setQueue(_ tracks: [Track], startAt index: Int, context title: String = "歌曲") {
         guard tracks.indices.contains(index) else { return }
         queue = tracks
+        original = tracks
+        context = title
+        if shuffle { shuffleUpcoming() }
         load(index, autoplay: true)
     }
 
@@ -75,18 +83,64 @@ final class PlayerStore {
         load((currentIndex - 1 + queue.count) % queue.count, autoplay: true)
     }
 
+    func jumpTo(_ index: Int) {
+        guard queue.indices.contains(index) else { return }
+        load(index, autoplay: true)
+    }
+
     func seek(to seconds: Double) {
         currentTime = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
     }
 
-    /// 自动播到队尾且未开循环：停在最后一首开头并暂停。
+    /// 从队列移除（原型 removeFromQueue）：移到当前曲前面则下标前移；移除当前曲则同下标接着播；删空则停止。
+    func removeFromQueue(at index: Int) {
+        guard queue.indices.contains(index) else { return }
+        let track = queue.remove(at: index)
+        if let i = original.firstIndex(where: { $0.id == track.id }) { original.remove(at: i) }
+        if queue.isEmpty {
+            stop()
+        } else if index < currentIndex {
+            currentIndex -= 1
+        } else if index == currentIndex {
+            load(min(currentIndex, queue.count - 1), autoplay: true)
+        }
+    }
+
+    /// 自动播到队尾：开了循环回第一首，否则停在最后一首开头并暂停。
     private func advance() {
         if currentIndex + 1 < queue.count {
             load(currentIndex + 1, autoplay: true)
+        } else if repeatAll, !queue.isEmpty {
+            load(0, autoplay: true)
         } else {
             seek(to: 0)
             pause()
+        }
+    }
+
+    private func stop() {
+        player.replaceCurrentItem(with: nil)
+        currentIndex = 0
+        currentTime = 0
+        duration = 0
+        isPlaying = false
+    }
+
+    /// 随机只打乱「接下来」的部分，「已播放」保持真实。
+    private func shuffleUpcoming() {
+        guard currentIndex + 1 < queue.count else { return }
+        queue = Array(queue[...currentIndex]) + queue[(currentIndex + 1)...].shuffled()
+    }
+
+    private func applyShuffle() {
+        guard !queue.isEmpty else { return }
+        if shuffle {
+            shuffleUpcoming()
+        } else {
+            let played = Array(queue[...currentIndex])
+            let upcoming = Set(queue[(currentIndex + 1)...].map(\.id))
+            queue = played + original.filter { upcoming.contains($0.id) }
         }
     }
 

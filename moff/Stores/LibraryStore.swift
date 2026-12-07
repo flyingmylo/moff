@@ -68,6 +68,8 @@ final class LibraryStore {
 
     func contains(id: String) -> Bool { tracks.contains { $0.id == id } }
 
+    func isFavorite(_ id: String) -> Bool { tracks.first { $0.id == id }?.isFavorite ?? false }
+
     func add(_ track: Track) {
         tracks.append(track)
         save()

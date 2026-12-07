@@ -134,17 +134,17 @@ struct LibraryView: View {
 
     @ViewBuilder private func destination(_ route: LibraryRoute) -> some View {
         switch route {
-        case .songs: SongsPage(onTap: play)
-        case .favorites: FavoritesPage(onTap: play)
+        case .songs: SongsPage(onTap: { play($0, $1, route.title) })
+        case .favorites: FavoritesPage(onTap: { play($0, $1, route.title) })
         case .albums: AlbumsPage()
         case .artists: ArtistsPage()
-        case .album(let name): AlbumPage(name: name, onTap: play)
-        case .artist(let name): ArtistPage(name: name, onTap: play)
+        case .album(let name): AlbumPage(name: name, onTap: { play($0, $1, route.title) })
+        case .artist(let name): ArtistPage(name: name, onTap: { play($0, $1, route.title) })
         }
     }
 
-    private func play(_ index: Int, _ tracks: [Track]) {
-        player.setQueue(tracks, startAt: index)
+    private func play(_ index: Int, _ tracks: [Track], _ title: String) {
+        player.setQueue(tracks, startAt: index, context: title)
         showPlayer = true
     }
 

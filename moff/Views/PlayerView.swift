@@ -4,6 +4,7 @@ import UIKit
 /// 播放页（HANDOFF §3.5 / 原型 .player）。数值按原型 CSS 换算。
 struct PlayerView: View {
     @Environment(PlayerStore.self) private var player
+    @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?   // 拖动中的进度 0...1
     @State private var dragY: CGFloat = 0 // 下滑收起的位移
@@ -60,7 +61,7 @@ struct PlayerView: View {
             RoundedRectangle(cornerRadius: 2.5)
                 .fill(Palette.label3)
                 .frame(width: 36, height: 5)
-            Text("正在播放 · 歌曲")
+            Text("正在播放 · \(player.context)")
                 .font(.system(size: 12))
                 .tracking(0.24)
                 .foregroundStyle(Palette.mute)
@@ -138,7 +139,7 @@ struct PlayerView: View {
         .foregroundStyle(Palette.label2)
     }
 
-    // MARK: 控制：主一行（48 / 64）+ 次一行（36，先不接功能）
+    // MARK: 控制：主一行（48 / 64）+ 次一行（36）
 
     private var controlsMain: some View {
         HStack {
@@ -154,17 +155,31 @@ struct PlayerView: View {
     }
 
     private var controlsSub: some View {
-        HStack {
-            subIcon(.shuffle); Spacer(); subIcon(.loop); Spacer(); subIcon(.queue); Spacer(); subIcon(.heart)
+        let favorite = player.current.map { library.isFavorite($0.id) } ?? false
+        return HStack {
+            subButton(.shuffle, isOn: player.shuffle, label: "随机") { player.shuffle.toggle() }
+            Spacer()
+            subButton(.loop, isOn: player.repeatAll, label: "循环") { player.repeatAll.toggle() }
+            Spacer()
+            subButton(.queue, isOn: false, label: "队列") {}
+            Spacer()
+            subButton(favorite ? .heartFilled : .heart, isOn: favorite, label: favorite ? "取消收藏" : "收藏") {
+                if let id = player.current?.id { library.toggleFavorite(id) }
+            }
         }
         .padding(.horizontal, 22)
         .padding(.top, 24)
     }
 
-    private func subIcon(_ icon: Icon) -> some View {
-        IconView(icon: icon, size: 21)
-            .frame(width: 36, height: 36)
-            .foregroundStyle(Palette.label2)
+    private func subButton(_ icon: Icon, isOn: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            IconView(icon: icon, size: 21)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isOn ? Palette.accent : Palette.label2)
+        .accessibilityLabel(label)
     }
 
     private func control(
