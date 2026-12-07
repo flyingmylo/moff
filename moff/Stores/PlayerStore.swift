@@ -84,7 +84,7 @@ final class PlayerStore {
     private func load(_ index: Int, autoplay: Bool) {
         currentIndex = index
         currentTime = 0
-        player.replaceCurrentItem(with: queue[index].url.map { AVPlayerItem(url: $0) })
+        player.replaceCurrentItem(with: AVPlayerItem(url: queue[index].url))
         if autoplay { play() }
     }
 }
