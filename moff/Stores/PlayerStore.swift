@@ -18,22 +18,23 @@ final class PlayerStore {
     var onTrackStarted: (@MainActor (Track) -> Void)?
 
     private let player = AVPlayer()
+    private let nowPlaying = NowPlayingCoordinator()
     private var endTask: Task<Void, Never>?
+    /// 上次把已播时间同步到锁屏的时刻（播放中每 5 秒一次）。
+    private var lastPublished: Double = 0
     /// 未打乱时的顺序；关闭随机时按它恢复「接下来」的相对顺序。
     private var original: [Track] = []
 
     var current: Track? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
 
     init() {
-        // 里程碑 1 先让真机出声（不受静音键影响）。会话、中断、锁屏在第 5 步统一处理。
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try? AVAudioSession.sharedInstance().setActive(true)
-
         player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated {
-                if time.isNumeric { self?.currentTime = time.seconds }
+                guard time.isNumeric else { return }
+                self?.currentTime = time.seconds
+                if let self, self.currentTime - self.lastPublished >= 5 { self.publishNowPlaying() }
             }
         }
         endTask = Task { [weak self] in
@@ -43,6 +44,13 @@ final class PlayerStore {
                 self.advance()
             }
         }
+        nowPlaying.onPlay = { [weak self] in self?.play() }
+        nowPlaying.onPause = { [weak self] in self?.pause() }
+        nowPlaying.onToggle = { [weak self] in self?.toggle() }
+        nowPlaying.onNext = { [weak self] in self?.next() }
+        nowPlaying.onPrevious = { [weak self] in self?.previous() }
+        nowPlaying.onSeek = { [weak self] in self?.seek(to: $0) }
+        nowPlaying.onArtworkReady = { [weak self] in self?.publishNowPlaying() }
     }
 
     func toggle() { isPlaying ? pause() : play() }
@@ -50,11 +58,13 @@ final class PlayerStore {
     func play() {
         player.play()
         isPlaying = true
+        publishNowPlaying()
     }
 
     func pause() {
         player.pause()
         isPlaying = false
+        publishNowPlaying()
     }
 
     /// 以所在列表为队列，从 index 开始播放（列表点即播）。
@@ -91,6 +101,7 @@ final class PlayerStore {
     func seek(to seconds: Double) {
         currentTime = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        publishNowPlaying()
     }
 
     /// 从队列移除（原型 removeFromQueue）：移到当前曲前面则下标前移；移除当前曲则同下标接着播；删空则停止。
@@ -125,6 +136,7 @@ final class PlayerStore {
         currentTime = 0
         duration = 0
         isPlaying = false
+        publishNowPlaying()
     }
 
     /// 随机只打乱「接下来」的部分，「已播放」保持真实。
@@ -152,11 +164,20 @@ final class PlayerStore {
         player.replaceCurrentItem(with: item)
         Task {
             let seconds = (try? await item.asset.load(.duration))?.seconds ?? 0
-            if item === player.currentItem { duration = seconds.isFinite ? seconds : 0 }
+            if item === player.currentItem {
+                duration = seconds.isFinite ? seconds : 0
+                publishNowPlaying()
+            }
         }
         if autoplay {
             play()
             onTrackStarted?(queue[index])
         }
+        publishNowPlaying()
+    }
+
+    private func publishNowPlaying() {
+        lastPublished = currentTime
+        nowPlaying.publish(track: current, isPlaying: isPlaying, elapsed: currentTime, duration: duration)
     }
 }
