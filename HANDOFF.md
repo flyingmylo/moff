@@ -1,13 +1,14 @@
 # moff · 交接文档
 
 > 写于 2026-12-07，供新会话接手。本文档是上一会话（需求澄清 → 技术方案 → 设计原型 → 工程创建）的完整结论记录。
+> 2026-12-07 23:15 更新：§7 六步已全部完成并在真机验收，§0 / §6 / §7 / §8 / §11 / §12 按现状重写。
 > 新会话请先通读本文，再看原型 `demo/prd.html`（项目根目录下），然后从 §8「下一步」开始。
 
 ## 0. 一分钟摘要
 
 - **目标**：做一个**只给用户自己用**的 iOS 离线音乐播放器，装到用户的 iPhone 17 Pro Max（iOS 27.0）上。不上架、不登录、无服务端。
-- **状态**：需求、技术方案、设计基线全部定稿；Xcode 工程刚建好（`/Users/Mylo/Desktop/playground/moff`，还是默认模板，**尚未配置、尚未在真机运行**）。
-- **下一步**：配置工程（改名/Bundle ID/部署目标/Team）→ 里程碑 1：手机上真的能播一首歌的播放页 → 按 §7 六步推进。
+- **状态**：§7 六步全部完成并真机验收通过（2026-12-07），App 已装在用户 iPhone 上自用。26 个提交。
+- **下一步**：见 §8（推送远程、定位首次播放卡顿、可选项）。
 - **设计基线**：`demo/prd.html`（项目根目录下，单文件 HTML，含可交互原型 + PRD；原在 `/Users/Mylo/supernova/moff/demo/`，2026-12-07 已整体移入）。用户已接受此基线，**不要再主动做结构性重设计**（见 §2 教训）。
 
 ## 1. 用户画像与协作规则（最重要，先读）
@@ -112,15 +113,22 @@
 ### 性能参考（Mac 实测，CryptoKit SHA-256 + FileHandle 1 MiB 分块）
 - 33.3 MB 文件哈希 21–28 ms；读 `asset.metadata` 17 ms。iPhone 会慢一些，但仍应在后台任务执行。
 
-## 6. 当前工程状态（2026-12-07 10:07 核查）
+## 6. 当前工程状态（2026-12-07 23:15 核查）
 
-- 路径：`/Users/Mylo/Desktop/playground/moff`（用户选择放这里，不在 supernova 下）。已 `git init`，1 个提交 "Initial Commit"；**无 `.gitignore`**，`.DS_Store` 与 `xcuserdata` 被纳入版本库（待清理，需用户确认）。
-- 结构：`moff.xcodeproj/project.xcproj`（JSON）、`moff/Assets.xcassets`（AccentColor）、`moff/MyApp.swift`（`struct MyApp: App`）、`moff/ContentView.swift`（`import Playgrounds`、`#Playground { _ = 1 + 2 }`）。
-- 目标名 `moff`，但以下尚未改：Bundle ID（占位符）、`DEVELOPMENT_TEAM`（未设）、部署目标 27.2、平台含 macOS/visionOS、device family 含 iPad/visionOS、Playgrounds 代码。
-- 尚未在真机运行；用户的 Apple ID 是否已登录 Xcode（Settings → Accounts）未确认。
+- 路径 `/Users/Mylo/Desktop/playground/moff`，分支 `main`，26 个提交（`65b4e6e` 模板 → `ccd9916`）。`.gitignore` 两行：`.DS_Store`、`xcuserdata/`。
+- 远程 `origin` = `git@github.com:flyingmylo/moff.git`，**走 SSH**（HTTPS 无凭据、`gh` 未登录）。远程停在 `8a81a2e`（第 2 步末），之后 14 个提交未推送。仓库含 `demo/covers` 17 张商业封面。
+- 工程配置：Bundle ID `com.mylo.moff`；`DEVELOPMENT_TEAM 2VJCCM4CK5`（Personal Team，签名 7 天过期）；部署目标 iOS 27.0；平台 `iphoneos iphonesimulator`；iPhone only；根目录 `Info.plist` 只含 `UIBackgroundModes = [audio]`，其余键由 `GENERATE_INFOPLIST_FILE` 生成。Xcode 弹「Inherit Development Team from Project Settings」推荐项可忽略。
+- 设备：真机 iPhone 17 Pro Max「Mylos iPhone」（UDID `00008150-000E213C14F3C01C`，iOS 27.0，开发者模式与信任已做完）；模拟器 iPhone 18 Pro Max（iOS 27.2）已装运行时。模拟器「文件 → 我的 iPhone」目录 = `~/Library/Developer/CoreSimulator/Devices/C70F38EE-7985-4FBA-9DEC-AB3B7B489AA8/data/Containers/Shared/AppGroup/606BCB67-606F-4806-B4D0-FF01D4C6C4AA/File Provider Storage/`，用 `cp -c` 推入 FLAC 测试文件（A/B 两张专辑）不占空间。
+- 源码 19 个文件约 2300 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、随机 / 循环）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
+- 构建验证（两个目的地都要跑，模拟器目的地曾先暴露编译错误）：
+  `xcodebuild build -project moff.xcodeproj -scheme moff -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`
+  `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' CODE_SIGNING_ALLOWED=NO`
+- 已知缺口（用户已知，未排期）：① 首次点歌弹出播放页有明显卡顿，未定位（候选：AVPlayer 首次 `play()` 初始化输出链路、首次发布锁屏信息的 XPC、播放页视图树首次创建）；② 队列面板只能点遮罩关闭，无下拉收起；③ 根页面隐藏系统导航栏，无右滑返回（推入页是系统导航栏，有）；④ 设置页未做；⑤ 中文字体回退苹方，衬线仅英文数字（New York）。
+- 提交习惯：中文提交信息，一步拆多个小提交，**每个提交前单独向用户确认**；用户回答常是「1」= 选推荐项。
 
-## 7. 实施顺序（已确认）
+## 7. 实施顺序（已确认，2026-12-07 六步全部完成）
 
+每步实际拆成 2–4 个小提交，`git log --oneline` 可对上步骤编号。下面保留原始定义作为验收基准。
 1. **里程碑 1 · 播放页最小版**：App 内置一首歌（可先用上面那首 FLAC 的片段或任意 MP3），`PlayerStore` + `AVPlayer` 播放/暂停/上下首/进度拖动；播放页 = 封面 + 曲名 + 歌手 + 细进度线 + 控制；手机上能出声。验收：真机运行、声音正常、播放页与原型一致。
 2. 哈希 / 导入 / `library.json`：`.fileImporter` 多选 → 拷入 `Documents/Music/` → SHA-256 → 去重 → 写 JSON；导入进度与完成卡片按 §3.5。
 3. 元数据 + 曲库页：`MetadataReader` 读标签/时长/封面（按 `commonKey`），ImageIO 缩略图；曲库页（封面架 + 入口行）、歌曲/专辑/歌手/收藏页。
@@ -129,15 +137,12 @@
 6. 搜索页 / 最近播放 / 收藏 / 空状态打磨，常驻自用。
 - 每步一个提交（提交前需用户确认）。
 
-## 8. 下一步（新会话立即待办）
+## 8. 下一步（按优先级）
 
-1. 向用户简短报到，确认是否继续按本文档推进。
-2. **配置工程**（改文件前先征得确认）：
-   - `moff.xcodeproj/project.xcproj`：`PRODUCT_BUNDLE_IDENTIFIER` → `com.mylo.moff`；项目级 `IPHONEOS_DEPLOYMENT_TARGET` → `27.0`；`SUPPORTED_PLATFORMS` → `iphoneos iphonesimulator`；`TARGETED_DEVICE_FAMILY` → `1`；视情况加 `.gitignore`（`.DS_Store`、`xcuserdata/`、`DerivedData/`）。
-   - 源码：`MyApp.swift` 的 `MyApp` → `Moff`（文件名同步）；`ContentView.swift` 删除 `import Playgrounds` 与 `#Playground {}`。
-   - Team：用户在 Xcode 中选 target → Signing & Capabilities → Team 选 Personal Team（需先在 Xcode → Settings → Accounts 登录 Apple ID）。`DEVELOPMENT_TEAM` 可由用户选中后自动写入；若想代填，可用 `security find-identity -v -p codesigning` 查 "Apple Development: … (TEAMID)"。
-   - 验证：`xcodebuild -list -project moff.xcodeproj` 与 `xcodebuild build` 通过（无模拟器运行时，只能 `-destination generic/platform=iOS` 或真机）。
-3. 进入里程碑 1（§7 第 1 步）。给用户的解释用前端类比（`body` ≈ 纯 render，`@State` ≈ useState，`@Observable` + `.environment()` ≈ store/Context，`.task {}` ≈ useEffect，`Identifiable` ≈ key，`protocol` ≈ interface）。
+1. **推送**：`git push origin main`（14 个提交未推送；用户要求时再推）。
+2. **首次播放卡顿**：真机 Product → Profile → Animation Hitches 录一次首次点歌，看 hitch 帧主线程调用栈；候选预热：启动时空 item `preroll`、启动时空发布一次锁屏信息。定位前不做盲改。
+3. 可选（用户提出再做）：设置页（关于 / 版本 / 签名 7 天到期提示 / 清理缺失文件记录）；队列面板下拉收起；C 方案（暴露 App 的 Documents 给「文件」+ 启动扫描，不拷贝，foobar2000 主路径；纯增量约半天）；中文衬线字体。
+4. 自用期改动仍遵守：最小实现、小步提交、先确认再写。给用户的解释可用前端类比（`body` ≈ 纯 render，`@State` ≈ useState，`@Observable` + `.environment()` ≈ store/Context，`.task {}` ≈ useEffect，`Identifiable` ≈ key，`protocol` ≈ interface）。
 
 ## 9. 已知坑
 
@@ -163,11 +168,14 @@
 
 ## 11. 未决事项
 
-- 「眼前一亮」的设计方向未定（用户已接受先按基线开工，真机上再调）。
-- 用户是否已登录 Apple ID / 是否已开启开发者模式：未确认。
-- `.gitignore` 与误提交的 `.DS_Store`、`xcuserdata`：待用户确认后清理。
+- 首次播放卡顿根因未定位（见 §8 第 2 条）。
+- 设置页做什么、何时做；队列面板要不要下拉收起。
+- 是否做 C 方案（引用 `Documents` 而不拷贝）：结论是推迟，真机导入拷贝已跑通。
+- 中文衬线字体：现在中文回退苹方，与原型网页一致；要中文宋体需显式指定 Songti SC，属设计改动。
+- 「眼前一亮」的设计方向：真机自用期再调。
 - 歌单功能：v1.5 再议。
 
 ## 12. 开放目标
 
-- 做出 iOS 离线音乐播放器 moff 并装到用户自己的 iPhone 上（原始目标）。
+- 原始目标已达成：moff 六步全部完成，装在用户 iPhone 上自用（2026-12-07）。
+- 剩余：推送远程、定位首次播放卡顿、§8 第 3 条可选项。
