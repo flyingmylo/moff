@@ -84,6 +84,7 @@ struct SectionHead: View {
         .padding(.horizontal, 20)
         .padding(.top, 22)
         .padding(.bottom, 10)
+        .contentShape(Rectangle())
     }
 }
 

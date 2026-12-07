@@ -15,6 +15,7 @@ struct SongList: View {
     var onRemove: ((Int) -> Void)?
 
     @Environment(PlayerStore.self) private var player
+    @Environment(LibraryStore.self) private var library
     @State private var openedID: String?
 
     var body: some View {
@@ -26,7 +27,9 @@ struct SongList: View {
                         action: onRemove == nil ? .favorite : .remove,
                         onOpen: { openedID = track.id },
                         onClose: { if openedID == track.id { openedID = nil } },
-                        onAction: { onRemove?(index) },
+                        onAction: {
+                            if let onRemove { onRemove(index) } else { library.toggleFavorite(track.id) }
+                        },
                         onTap: { onTap(index, tracks) })
             }
         }
@@ -113,7 +116,7 @@ struct SongRow: View {
     }
 
     private var actionButton: some View {
-        Button(action: onAction) {
+        Button(action: { onAction(); close() }) {
             VStack(spacing: 4) {
                 switch action {
                 case .favorite:
