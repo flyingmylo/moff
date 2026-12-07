@@ -53,19 +53,19 @@ struct QueuePanelView: View {
                             .padding(.horizontal, 20)
                     } else {
                         if let current = player.current {
-                            groupHead("正在播放")
+                            GroupHead("正在播放")
                             row(current, index: player.currentIndex)
                         }
                         let upcoming = Array(player.queue[(player.currentIndex + 1)...])
                         if !upcoming.isEmpty {
-                            groupHead("接下来 · \(upcoming.count) 首")
+                            GroupHead("接下来 · \(upcoming.count) 首")
                             ForEach(Array(upcoming.enumerated()), id: \.element.id) { offset, track in
                                 row(track, index: player.currentIndex + 1 + offset, separator: offset > 0)
                             }
                         }
                         let played = Array(player.queue[..<player.currentIndex])
                         if !played.isEmpty {
-                            groupHead("已播放 · \(played.count) 首")
+                            GroupHead("已播放 · \(played.count) 首")
                             ForEach(Array(played.enumerated()), id: \.element.id) { offset, track in
                                 row(track, index: offset, separator: offset > 0, dimmed: true)
                             }
@@ -76,16 +76,6 @@ struct QueuePanelView: View {
             }
             .scrollIndicators(.hidden)
         }
-    }
-
-    private func groupHead(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .tracking(0.26)
-            .foregroundStyle(Palette.label2)
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 6)
     }
 
     private func row(_ track: Track, index: Int, separator: Bool = false, dimmed: Bool = false) -> some View {

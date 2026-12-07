@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - 路由
 
 enum LibraryRoute: Hashable {
-    case songs, albums, artists, favorites
+    case songs, albums, artists, favorites, recent, search
     case album(String), artist(String)
 
     /// 本页标题（系统导航栏显示）。
@@ -13,6 +13,8 @@ enum LibraryRoute: Hashable {
         case .albums: "专辑"
         case .artists: "歌手"
         case .favorites: "收藏"
+        case .recent: "最近播放"
+        case .search: "搜索"
         case .album(let name): name
         case .artist(let name): name
         }
@@ -60,8 +62,18 @@ struct PageMeta: View {
 struct SectionHead: View {
     let title: String
     var value = ""
+    /// 非空时整行可点（原型 .sec-head.link）。
+    var action: (() -> Void)?
 
     var body: some View {
+        if let action {
+            Button(action: action) { label }.buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
+
+    private var label: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(.system(size: 20, weight: .semibold, design: .serif))
             Spacer()
@@ -72,6 +84,23 @@ struct SectionHead: View {
         .padding(.horizontal, 20)
         .padding(.top, 22)
         .padding(.bottom, 10)
+    }
+}
+
+/// 分组小标题（原型 .group-head）：13 次级灰、字距 0.26。
+struct GroupHead: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13))
+            .tracking(0.26)
+            .foregroundStyle(Palette.label2)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
     }
 }
 
@@ -152,6 +181,7 @@ struct ItemRow: View {
         }
         .padding(.horizontal, 20)
         .frame(minHeight: 60)
+        .contentShape(Rectangle())
     }
 }
 
@@ -216,21 +246,26 @@ struct ArtistsPage: View {
 
     var body: some View {
         PageScaffold(title: "歌手", header: { PageMeta(text: "\(library.artists.count) 位") }) {
-            VStack(spacing: 0) {
-                ForEach(Array(library.artists.enumerated()), id: \.element.id) { index, artist in
-                    NavigationLink(value: LibraryRoute.artist(artist.name)) {
-                        ItemRow(title: artist.name, sub: "\(artist.albums.count) 张专辑 · \(artist.tracks.count) 首")
-                    }
-                    .buttonStyle(.plain)
-                    .overlay(alignment: .top) {
-                        if index > 0 { Palette.sep.frame(height: 0.5).padding(.leading, 20) }
-                    }
-                }
-            }
-            .padding(.top, 2)
-            .padding(.bottom, 24)
+            itemList(library.artists.map { ($0.name, "\($0.albums.count) 张专辑 · \($0.tracks.count) 首", .artist($0.name)) })
         }
     }
+}
+
+/// 可点的条目行列表（专辑 / 歌手 / 搜索结果共用），行间 0.5 分割线。
+func itemList(_ rows: [(title: String, sub: String, route: LibraryRoute)]) -> some View {
+    VStack(spacing: 0) {
+        ForEach(Array(rows.enumerated()), id: \.element.route) { index, row in
+            NavigationLink(value: row.route) {
+                ItemRow(title: row.title, sub: row.sub)
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .top) {
+                if index > 0 { Palette.sep.frame(height: 0.5).padding(.leading, 20) }
+            }
+        }
+    }
+    .padding(.top, 2)
+    .padding(.bottom, 24)
 }
 
 struct AlbumsPage: View {
@@ -278,6 +313,105 @@ struct ArtistPage: View {
             Shelf(albums: artist.albums)
             SectionHead(title: "歌曲")
             SongList(tracks: artist.tracks, thumb: false, topPadding: 0, onTap: onTap)
+        }
+    }
+}
+
+/// 最近播放（原型 recentPage）：按 lastPlayedAt 倒序，今天 / 昨天 / 本周 / 更早分组，行无缩略图。
+struct RecentPage: View {
+    var onTap: (Int, [Track]) -> Void
+    @Environment(LibraryStore.self) private var library
+
+    private struct Group {
+        let name: String
+        let offset: Int
+        var tracks: [Track]
+    }
+
+    var body: some View {
+        let recent = library.recentTracks
+        PageScaffold(title: "最近播放", header: { PageMeta(text: "\(recent.count) 首") }) {
+            if recent.isEmpty {
+                Text("还没有播放记录。").font(.system(size: 13)).foregroundStyle(Palette.label2).padding(.horizontal, 20)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(groups(recent), id: \.name) { group in
+                        GroupHead(group.name)
+                        SongList(tracks: group.tracks, thumb: false, topPadding: 0, bottomPadding: 0,
+                                  onTap: { index, _ in onTap(group.offset + index, recent) })
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+        }
+    }
+
+    /// 入参已按 lastPlayedAt 倒序，分组只会依次出现、不重复。
+    private func groups(_ tracks: [Track]) -> [Group] {
+        let today = Calendar.current.startOfDay(for: .now)
+        let day: TimeInterval = 86400
+        func name(_ date: Date) -> String {
+            let d = today.timeIntervalSince(date)
+            if d <= 0 { return "今天" }
+            if d <= day { return "昨天" }
+            if d <= 6 * day { return "本周" }
+            return "更早"
+        }
+        var result: [Group] = []
+        for (index, track) in tracks.enumerated() {
+            let n = name(track.lastPlayedAt ?? .distantPast)
+            if result.last?.name == n {
+                result[result.count - 1].tracks.append(track)
+            } else {
+                result.append(Group(name: n, offset: index, tracks: [track]))
+            }
+        }
+        return result
+    }
+}
+
+/// 搜索（原型只给了计划：搜索框置顶、实时过滤、歌曲 / 专辑 / 歌手三组、无结果空状态）。
+struct SearchPage: View {
+    var onTap: (Int, [Track]) -> Void
+    @Environment(LibraryStore.self) private var library
+    @State private var query = ""
+
+    var body: some View {
+        PageScaffold(title: "搜索", largeTitle: false, header: { EmptyView() }) { content }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+    }
+
+    @ViewBuilder private var content: some View {
+        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if keyword.isEmpty {
+            EmptyView()
+        } else {
+            let tracks = library.sortedTracks.filter {
+                $0.title.localizedStandardContains(keyword)
+                    || $0.artist.localizedStandardContains(keyword)
+                    || $0.album.localizedStandardContains(keyword)
+            }
+            let albums = library.albums.filter { $0.name.localizedStandardContains(keyword) }
+            let artists = library.artists.filter { $0.name.localizedStandardContains(keyword) }
+            if tracks.isEmpty && albums.isEmpty && artists.isEmpty {
+                Text("没有找到「\(keyword)」").font(.system(size: 13)).foregroundStyle(Palette.label2).padding(.horizontal, 20)
+            } else {
+                VStack(spacing: 0) {
+                    if !tracks.isEmpty {
+                        SectionHead(title: "歌曲")
+                        SongList(tracks: tracks, topPadding: 0) { index, _ in onTap(index, tracks) }
+                    }
+                    if !albums.isEmpty {
+                        SectionHead(title: "专辑")
+                        itemList(albums.map { ($0.name, "\($0.tracks.count) 首", .album($0.name)) })
+                    }
+                    if !artists.isEmpty {
+                        SectionHead(title: "歌手")
+                        itemList(artists.map { ($0.name, "\($0.albums.count) 张专辑 · \($0.tracks.count) 首", .artist($0.name)) })
+                    }
+                }
+                .padding(.bottom, 24)
+            }
         }
     }
 }

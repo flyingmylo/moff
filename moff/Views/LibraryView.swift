@@ -79,10 +79,9 @@ struct LibraryView: View {
     private var rootBar: some View {
         HStack(spacing: 0) {
             Spacer()
-            Button {} label: { IconView(icon: .search, size: 21).frame(width: 44, height: 44) }
+            Button { path.append(.search) } label: { IconView(icon: .search, size: 21).frame(width: 44, height: 44) }
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.label)
-                .disabled(true)
             Button { withAnimation(.easeOut(duration: 0.18)) { showMenu = true } } label: {
                 IconView(icon: .more, size: 21).frame(width: 44, height: 44)
             }
@@ -96,7 +95,7 @@ struct LibraryView: View {
     @ViewBuilder private var recentSection: some View {
         let recent = library.recentAlbums
         if !recent.isEmpty {
-            SectionHead(title: "最近播放", value: "\(library.recentTracks.count) 首")
+            SectionHead(title: "最近播放", value: "\(library.recentTracks.count) 首") { path.append(.recent) }
             Shelf(albums: recent)
         }
     }
@@ -167,6 +166,8 @@ struct LibraryView: View {
         case .artists: ArtistsPage()
         case .album(let name): AlbumPage(name: name, onTap: { play($0, $1, route.title) })
         case .artist(let name): ArtistPage(name: name, onTap: { play($0, $1, route.title) })
+        case .recent: RecentPage(onTap: { play($0, $1, route.title) })
+        case .search: SearchPage(onTap: { play($0, $1, route.title) })
         }
     }
 
