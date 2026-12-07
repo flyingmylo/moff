@@ -1,0 +1,180 @@
+import SwiftUI
+import UIKit
+
+/// 播放页（HANDOFF §3.5 / 原型 .player）。数值按原型 CSS 换算。
+struct PlayerView: View {
+    @Environment(PlayerStore.self) private var player
+    @State private var scrub: Double?   // 拖动中的进度 0...1
+    @State private var artwork: UIImage?
+
+    private var duration: Double { player.current?.duration ?? 0 }
+    private var shown: Double { scrub.map { $0 * duration } ?? player.currentTime }
+
+    var body: some View {
+        ZStack {
+            Palette.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                topBar
+                VStack(alignment: .leading, spacing: 0) {
+                    artworkView
+                        .padding(.top, 16)
+                    caption
+                    Spacer(minLength: 0)
+                    progress
+                    controlsMain
+                    controlsSub
+                }
+                .containerRelativeFrame(.horizontal) { length, _ in length * 0.84 }
+                .padding(.bottom, 64)
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+        .task(id: player.current?.id) {
+            artwork = player.current?.artworkURL.flatMap { UIImage(contentsOfFile: $0.path) }
+        }
+    }
+
+    // MARK: 顶部：收起柄 + 来源（46 高）
+
+    private var topBar: some View {
+        VStack(spacing: 9) {
+            RoundedRectangle(cornerRadius: 2.5)
+                .fill(Palette.label3)
+                .frame(width: 36, height: 5)
+            Text("正在播放 · 歌曲")
+                .font(.system(size: 12))
+                .tracking(0.24)
+                .foregroundStyle(Palette.mute)
+        }
+        .padding(.top, 8)
+        .frame(height: 46, alignment: .top)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: 封面（宽 100%，直角）
+
+    private var artworkView: some View {
+        Group {
+            if let artwork {
+                Image(uiImage: artwork).resizable().scaledToFill()
+            } else {
+                Palette.fill
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipped()
+    }
+
+    // MARK: 曲名（衬线 22/28，两行）+ 歌手 · 专辑（15/20）
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(player.current?.title ?? "")
+                .font(.system(size: 22, weight: .medium, design: .serif))
+                .lineSpacing(1.7)
+                .lineLimit(2)
+            Text(player.current.map { "\($0.artist) · \($0.album)" } ?? "")
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.label2)
+                .lineLimit(1)
+        }
+        .padding(.top, 26)
+        .padding(.bottom, 30)
+    }
+
+    // MARK: 进度（52 高：线在 16，时间在 28；拖动中才显示圆点，松手 seek）
+
+    private var progress: some View {
+        GeometryReader { geo in
+            let fraction = duration > 0 ? min(max(shown / duration, 0), 1) : 0
+            VStack(alignment: .leading, spacing: 0) {
+                Palette.fill
+                    .frame(height: 2)
+                    .overlay(alignment: .leading) {
+                        Palette.accent
+                            .frame(width: geo.size.width * fraction, height: 2)
+                            .overlay(alignment: .trailing) {
+                                Circle().fill(Palette.accent)
+                                    .frame(width: 10, height: 10)
+                                    .offset(x: 5)
+                                    .opacity(scrub == nil ? 0 : 1)
+                            }
+                    }
+                times.padding(.top, 10)
+            }
+            .frame(height: 52, alignment: .top)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { scrub = clamp($0.location.x / geo.size.width) }
+                    .onEnded { value in
+                        player.seek(to: duration * clamp(value.location.x / geo.size.width))
+                        scrub = nil
+                    }
+            )
+        }
+        .frame(height: 52)
+    }
+
+    private var times: some View {
+        HStack {
+            Text(fmt(shown))
+            Spacer()
+            Text("-" + fmt(duration - shown))
+        }
+        .font(.system(size: 11))
+        .monospacedDigit()
+        .foregroundStyle(Palette.label2)
+    }
+
+    // MARK: 控制：主一行（48 / 64）+ 次一行（36，先不接功能）
+
+    private var controlsMain: some View {
+        HStack {
+            control(.prev, glyph: 30, size: 48, label: "上一首") { player.previous() }
+            Spacer()
+            control(player.isPlaying ? .pause : .play, glyph: 40, size: 64,
+                    label: player.isPlaying ? "暂停" : "播放") { player.toggle() }
+            Spacer()
+            control(.next, glyph: 30, size: 48, label: "下一首") { player.next() }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 18)
+    }
+
+    private var controlsSub: some View {
+        HStack {
+            subIcon(.shuffle); Spacer(); subIcon(.loop); Spacer(); subIcon(.queue); Spacer(); subIcon(.heart)
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 24)
+    }
+
+    private func subIcon(_ icon: Icon) -> some View {
+        IconView(icon: icon, size: 21)
+            .frame(width: 36, height: 36)
+            .foregroundStyle(Palette.label2)
+    }
+
+    private func control(
+        _ icon: Icon, glyph: CGFloat, size: CGFloat, label: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            IconView(icon: icon, size: glyph)
+                .frame(width: size, height: size)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.label)
+        .accessibilityLabel(label)
+    }
+
+    // MARK: 工具
+
+    private func clamp(_ fraction: Double) -> Double { min(max(fraction, 0), 1) }
+
+    private func fmt(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds.rounded(.down)))
+        return "\(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}

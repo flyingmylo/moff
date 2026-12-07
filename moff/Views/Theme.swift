@@ -1,0 +1,30 @@
+import SwiftUI
+import UIKit
+
+/// 色表（HANDOFF §3.5），深 / 浅跟随系统。
+nonisolated enum Palette {
+    static let bg = dynamic(0x141618, 0xF2F2F2)
+    static let label = dynamic(0xE6E4DF, 0x1C1C1E)
+    static let label2 = dynamic(0x8B929B, 0x60666E)
+    static let label3 = dynamic(0xE6E4DF, 0x1C1C1E, alpha: 0.3)
+    static let mute = dynamic(0x6B7280, 0x6B7280)
+    static let fill = dynamic(0x6B7280, 0x6B7280, alphaDark: 0.3, alphaLight: 0.18)
+    static let accent = dynamic(0x76A67E, 0x3F7A4E)
+
+    private static func dynamic(
+        _ dark: UInt32, _ light: UInt32,
+        alphaDark: CGFloat = 1, alphaLight: CGFloat = 1, alpha: CGFloat? = nil
+    ) -> Color {
+        Color(UIColor { trait in
+            let isDark = trait.userInterfaceStyle == .dark
+            let hex = isDark ? dark : light
+            let a = alpha ?? (isDark ? alphaDark : alphaLight)
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: a
+            )
+        })
+    }
+}
