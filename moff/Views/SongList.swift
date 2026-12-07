@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// 歌曲列表（原型 songRow / .list）：点行即播、以本列表为队列；左滑 84 露出「收藏 / 取消收藏」；正在播放曲名 accent。
+/// 左滑露出的动作：曲库列表收藏 / 取消收藏，队列面板移除。
+enum SwipeAction { case favorite, remove }
+
+/// 歌曲列表（原型 songRow / .list）：点行即播、以本列表为队列；左滑 84 露出动作；正在播放曲名 accent。
 struct SongList: View {
     let tracks: [Track]
     var thumb = true
@@ -8,6 +11,8 @@ struct SongList: View {
     var bottomPadding: CGFloat = 24
     /// 回调 (下标, 本列表)，由页面决定：setQueue + 打开播放页。
     var onTap: (Int, [Track]) -> Void = { _, _ in }
+    /// 非空时左滑动作为「移除」，回调本列表下标。
+    var onRemove: ((Int) -> Void)?
 
     @Environment(PlayerStore.self) private var player
     @State private var openedID: String?
@@ -18,8 +23,10 @@ struct SongList: View {
                 SongRow(track: track, thumb: thumb, separator: index > 0,
                         isPlaying: player.current?.id == track.id,
                         isOpen: openedID == track.id,
+                        action: onRemove == nil ? .favorite : .remove,
                         onOpen: { openedID = track.id },
                         onClose: { if openedID == track.id { openedID = nil } },
+                        onAction: { onRemove?(index) },
                         onTap: { onTap(index, tracks) })
             }
         }
@@ -35,17 +42,19 @@ private struct SwipeSnap: ScrollTargetBehavior {
     }
 }
 
-private struct SongRow: View {
+struct SongRow: View {
     let track: Track
-    let thumb: Bool
-    let separator: Bool
-    let isPlaying: Bool
-    let isOpen: Bool
+    var thumb = true
+    var separator = false
+    var isPlaying = false
+    var isOpen = false
+    var action: SwipeAction = .favorite
+    var dimmed = false
     let onOpen: () -> Void
     let onClose: () -> Void
+    let onAction: () -> Void
     let onTap: () -> Void
 
-    @Environment(LibraryStore.self) private var library
     @State private var position = ScrollPosition(x: 0)
     private let snap = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.25)
 
@@ -54,7 +63,7 @@ private struct SongRow: View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 content.containerRelativeFrame(.horizontal)
-                action.frame(width: 84)
+                actionButton.frame(width: 84)
             }
             .background(alignment: .trailing) { Palette.fill.frame(width: 84) }
             .scrollTargetLayout()
@@ -68,6 +77,7 @@ private struct SongRow: View {
         .onChange(of: isOpen) { _, open in
             if !open, (position.point?.x ?? 0) > 0 { withAnimation(snap) { position.scrollTo(x: 0) } }
         }
+        .opacity(dimmed ? 0.5 : 1)
     }
 
     private var content: some View {
@@ -102,14 +112,19 @@ private struct SongRow: View {
         .onTapGesture { if isOpen { close() } else { onTap() } }
     }
 
-    private var action: some View {
-        Button {
-            library.toggleFavorite(track.id)
-        } label: {
+    private var actionButton: some View {
+        Button(action: onAction) {
             VStack(spacing: 4) {
-                IconView(icon: track.isFavorite ? .heartFilled : .heart, size: 22)
-                Text(track.isFavorite ? "取消收藏" : "收藏").font(.system(size: 13, weight: .medium))
+                switch action {
+                case .favorite:
+                    IconView(icon: track.isFavorite ? .heartFilled : .heart, size: 22)
+                    Text(track.isFavorite ? "取消收藏" : "收藏")
+                case .remove:
+                    IconView(icon: .remove, size: 22)
+                    Text("移除")
+                }
             }
+            .font(.system(size: 13, weight: .medium))
             .foregroundStyle(Palette.accent)
         }
         .buttonStyle(.plain)

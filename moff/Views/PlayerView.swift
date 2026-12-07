@@ -9,11 +9,21 @@ struct PlayerView: View {
     let dismiss: () -> Void
     @State private var scrub: Double?   // 拖动中的进度 0...1
     @State private var dragY: CGFloat = 0 // 下滑收起的位移
+    @State private var showQueue = false
 
     private var duration: Double { player.duration }
     private var shown: Double { scrub.map { $0 * duration } ?? player.currentTime }
 
     var body: some View {
+        ZStack {
+            playerPage
+            if showQueue {
+                QueuePanelView { withAnimation(.easeOut(duration: 0.25)) { showQueue = false } }
+            }
+        }
+    }
+
+    private var playerPage: some View {
         ZStack {
             Palette.bg.ignoresSafeArea()
             VStack(spacing: 0) {
@@ -162,7 +172,9 @@ struct PlayerView: View {
             Spacer()
             subButton(.loop, isOn: player.repeatAll, label: "循环") { player.repeatAll.toggle() }
             Spacer()
-            subButton(.queue, isOn: false, label: "队列") {}
+            subButton(.queue, isOn: false, label: "队列") {
+                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.3)) { showQueue = true }
+            }
             Spacer()
             subButton(favorite ? .heartFilled : .heart, isOn: favorite, label: favorite ? "取消收藏" : "收藏") {
                 if let id = player.current?.id { library.toggleFavorite(id) }
