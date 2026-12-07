@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="zh-CN" data-appearance="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>moff · PRD demo</title>
+<style>
+:root{
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC","Noto Sans SC",sans-serif;
+  --serif:ui-serif,"New York","Songti SC","Noto Serif SC",Georgia,"Times New Roman",serif;
+  --W:440px;--H:956px;
+}
+html[data-appearance="dark"]{color-scheme:dark;
+  --bg:#141618;--label:#E6E4DF;--label2:#8B929B;--label3:rgba(230,228,223,.3);
+  --sep:rgba(107,114,128,.55);--mute:#6B7280;--fill:rgba(107,114,128,.3);--accent:#76A67E;--menu:#2A2B2E;
+  --studio:#0F0F10;--studio2:#1A1A1C;--edge:#2E2E31;}
+html[data-appearance="light"]{color-scheme:light;
+  --bg:#F2F2F2;--label:#1C1C1E;--label2:#60666E;--label3:rgba(28,28,30,.3);
+  --sep:rgba(107,114,128,.32);--mute:#6B7280;--fill:rgba(107,114,128,.18);--accent:#3F7A4E;--menu:#FFFFFF;
+  --studio:#E6E6EA;--studio2:#F4F4F7;--edge:#D0D0D6;}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--studio);color:var(--label);font-family:var(--sans);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;transition:background .25s}
+button{font-family:inherit;color:inherit}
+svg{display:block}
+a{color:inherit}
+
+/* ---------- 工作台 ---------- */
+.studio{min-height:100%;display:flex;flex-direction:column;align-items:center;padding:18px 24px 40px}
+.toolbar{width:100%;max-width:1000px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.brand{font:600 17px var(--serif);letter-spacing:.01em;white-space:nowrap}
+.brand small{font:400 12px var(--sans);color:var(--label2);margin-left:10px;letter-spacing:.02em}
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:3px;overflow:hidden;background:var(--studio2)}
+.seg button{background:transparent;border:0;color:var(--label2);font:500 13px/1 var(--sans);padding:9px 14px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--edge)}
+.seg button[aria-pressed="true"]{background:var(--label);color:var(--studio)}
+
+/* ---------- 手机外框 ---------- */
+.stage{position:relative;width:100%;display:flex;justify-content:center}
+.phone-wrap{position:absolute;top:0;left:50%;width:var(--W);height:var(--H);margin-left:calc(var(--W) / -2);transform-origin:top center}
+.phone{position:absolute;inset:0;background:var(--bg);border-radius:56px;overflow:hidden;
+  box-shadow:0 0 0 11px #151517,0 0 0 13px #3b3b3f,0 0 0 14px #1d1d1f,0 34px 90px rgba(0,0,0,.5);transition:background .25s}
+.island{position:absolute;top:11px;left:50%;width:126px;height:37px;margin-left:-63px;background:#000;border-radius:20px;z-index:6;pointer-events:none}
+.statusbar{position:absolute;top:0;left:0;right:0;height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 32px 0 38px;z-index:3;pointer-events:none}
+.statusbar .time{font:600 16px var(--sans);letter-spacing:.01em}
+.home{position:absolute;bottom:8px;left:50%;width:140px;height:5px;margin-left:-70px;border-radius:3px;background:var(--label);opacity:.22;z-index:9;pointer-events:none}
+
+/* ---------- App 结构 ---------- */
+.app{position:absolute;top:54px;left:0;right:0;bottom:0;display:flex;flex-direction:column;background:var(--bg)}
+.screen{position:relative;flex:1;overflow:hidden}
+.page{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg);transform:translateX(100%);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.page.in{transform:none}
+.page.out{transform:translateX(100%)}
+.page-scroll{flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.page-scroll::-webkit-scrollbar{display:none}
+
+.large-title{padding:14px 20px 4px}
+.large-title h1{font:600 34px/40px var(--serif);letter-spacing:.005em}
+.large-title .meta{margin-top:6px;font:400 13px/18px var(--sans);color:var(--label2)}
+.nav-header{height:96px;display:flex;align-items:flex-end;padding:0 16px;position:relative;flex:none}
+.nav-header .back{position:absolute;left:10px;bottom:0;height:44px;z-index:1;display:flex;align-items:center;gap:0;background:none;border:0;color:var(--accent);font:400 17px var(--sans);cursor:pointer;padding:0 8px 0 2px}
+.nav-header .back svg{width:22px;height:22px;margin-right:-4px}
+.nav-title{flex:1;min-width:0;height:44px;display:flex;align-items:center;justify-content:center;font:600 17px/22px var(--sans);opacity:0;transition:opacity .15s;pointer-events:none}
+.page.scrolled .nav-title{opacity:1}
+.page.scrolled .nav-header{border-bottom:0.5px solid var(--sep)}
+.nav-title span{min-width:0;max-width:100%;padding:0 36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.list{padding:2px 0 24px}
+
+/* 封面（真实图；加载失败回落到色块 + 字母） */
+.cover{position:relative;overflow:hidden;display:grid;place-items:center;flex:none;border-radius:2px}
+.artwork{width:100%;aspect-ratio:1;margin:16px 0 0;cursor:grab;border-radius:0}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
+.cover span{font:600 13px var(--serif);color:rgba(255,255,255,.88);letter-spacing:.02em}
+.cover.lg span{font-size:44px}
+.thumb{width:44px;height:44px;margin-right:12px}
+
+/* 区块标题 / 封面架 / 网格 */
+.sec-head{display:flex;align-items:baseline;padding:0 20px;margin:22px 0 10px}
+.sec-head h2{font:600 20px/26px var(--serif)}
+.sec-head .value{margin-left:auto;color:var(--label2);font:400 13px/18px var(--sans);font-variant-numeric:tabular-nums}
+.sec-head.link{cursor:pointer}
+.shelf{display:flex;gap:14px;overflow-x:auto;padding:0 20px 4px;scrollbar-width:none}
+.shelf::-webkit-scrollbar{display:none}
+.shelf .cell{width:112px;flex:none}
+.cell{background:none;border:0;color:var(--label);text-align:left;cursor:pointer;padding:0;min-width:0}
+.cell .cover{width:100%;aspect-ratio:1}
+.cell-title{margin-top:8px;font:400 13px/17px var(--serif);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cell-sub{margin-top:2px;font:400 12px/16px var(--sans);color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 12px;padding:2px 20px 24px}
+.empty{padding:0 20px;font:400 13px/18px var(--sans);color:var(--label2)}
+.group-head{padding:16px 20px 6px;font:400 13px/18px var(--sans);color:var(--label2);letter-spacing:.02em}
+
+.group{margin-top:14px}
+.row{display:flex;align-items:center;width:100%;height:56px;padding:0 20px;background:none;border:0;color:var(--label);font:400 17px var(--sans);cursor:pointer;text-align:left;position:relative}
+.row .value{margin-left:auto;color:var(--label2);font-variant-numeric:tabular-nums}
+.row .chev{width:8px;height:14px;margin-left:10px;color:var(--label3)}
+.row .chev svg{width:100%;height:100%}
+.row+.row::before,.song-row+.song-row .song-content::before,.item+.item::before{content:"";position:absolute;left:20px;right:0;top:0;height:1px;background:var(--sep);transform:scaleY(.5)}
+
+/* 文本块（歌曲行与列表项共用） */
+.t-main{flex:1;min-width:0;padding-right:12px}
+.t-title{font:400 17px/22px var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-sub{margin-top:3px;font:400 13px/18px var(--sans);color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 通用列表项（歌手 / 专辑行） */
+.item{display:flex;align-items:center;width:100%;min-height:60px;padding:10px 20px;background:none;border:0;color:var(--label);cursor:pointer;text-align:left;position:relative}
+.item .chev{width:8px;height:14px;margin-left:10px;color:var(--label3)}
+.item .chev svg{width:100%;height:100%}
+
+/* 歌曲行 + 左滑 */
+.song-row{position:relative;overflow:hidden;user-select:none}
+.swipe-action{position:absolute;top:0;right:0;bottom:0;width:84px;display:flex;justify-content:flex-end}
+.swipe-action button{width:84px;height:100%;border:0;background:var(--fill);color:var(--accent);font:500 13px var(--sans);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer}
+.swipe-action button svg{width:22px;height:22px}
+.song-content{position:relative;display:flex;align-items:center;min-height:64px;padding:0 20px;background:var(--bg);touch-action:pan-y;will-change:transform;transition:transform .25s cubic-bezier(.2,.8,.2,1);cursor:pointer}
+.song-content.dragging{transition:none}
+.song-dur{font:400 13px var(--sans);color:var(--label2);font-variant-numeric:tabular-nums}
+.song-row.playing .t-title{color:var(--accent)}
+
+/* 详情页头 */
+.detail{display:flex;flex-direction:column;align-items:center;text-align:center;padding:10px 24px 4px}
+.detail .cover{width:200px;height:200px}
+.detail h2{font:500 22px/28px var(--serif);margin-top:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.detail .sub{margin-top:6px;font:400 15px/20px var(--sans);color:var(--label2)}
+
+/* 占位页 */
+.ph{padding:40px 28px;font:400 15px/24px var(--sans);color:var(--label2)}
+.ph-tag{display:inline-block;border:1px solid var(--sep);padding:3px 8px;font:500 11px var(--sans);letter-spacing:.06em;color:var(--label3);margin-bottom:18px}
+.ph p{color:var(--label);margin-bottom:8px}
+.ph ul{padding-left:18px}
+.ph li{margin:4px 0}
+
+/* 迷你播放器 + 标签栏 */
+.mini{height:94px;display:flex;align-items:center;gap:12px;padding:0 10px 34px 16px;border-top:1px solid var(--sep);position:relative;cursor:pointer;user-select:none;flex:none}
+.mini::before{content:'';position:absolute;left:0;top:-1px;height:1px;width:var(--p,0%);background:var(--accent)}
+.mini-art{width:40px;height:40px}
+.mini-text{flex:1;min-width:0}
+.mini-title{font:400 15px/20px var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-sub{font:400 12px/16px var(--sans);color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 根页面顶栏：搜索 / 更多 */
+.root-bar{height:96px;display:flex;align-items:flex-end;justify-content:flex-end;padding:0 10px;flex:none}
+.bar-btn{width:44px;height:44px;display:grid;place-items:center;background:none;border:0;color:var(--label);cursor:pointer}
+.bar-btn svg{width:21px;height:21px}
+.menu-scrim{position:absolute;inset:0;z-index:6;display:none}
+.menu-scrim.show{display:block}
+.menu{position:absolute;top:100px;right:10px;min-width:220px;background:var(--menu);border:1px solid var(--edge);border-radius:10px;padding:6px;z-index:7;box-shadow:0 12px 40px rgba(0,0,0,.35);transform-origin:top right;transform:scale(.6);opacity:0;pointer-events:none;transition:transform .18s cubic-bezier(.2,.8,.2,1),opacity .15s}
+.menu.show{transform:none;opacity:1;pointer-events:auto}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;height:46px;padding:0 12px;background:none;border:0;border-radius:6px;color:var(--label);font:400 17px var(--sans);cursor:pointer;text-align:left}
+.menu button svg{width:20px;height:20px;color:var(--label2)}
+.menu button:hover{background:var(--fill)}
+.mini.hidden{display:none}
+/* ---------- 导入：状态行 / 空曲库 / 系统选择器（模拟，系统样式） / 完成卡片 ---------- */
+.import-status{display:none;padding:12px 20px 0}
+.import-status.show{display:block}
+.import-status .txt{font:400 13px/18px var(--sans);color:var(--label2);font-variant-numeric:tabular-nums}
+.import-status .bar{height:2px;background:var(--fill);margin-top:8px;overflow:hidden}
+.import-status .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .12s}
+.empty-state{display:none;padding:150px 32px 0;text-align:center}
+.empty-state.show{display:block}
+.empty-state h2{font:400 22px/30px var(--serif);color:var(--label)}
+.empty-state p{margin-top:10px;font:400 15px/22px var(--sans);color:var(--label2)}
+.import-btn{margin-top:28px;height:44px;padding:0 20px;background:none;border:1px solid var(--edge);border-radius:8px;color:var(--label);font:400 15px var(--sans);cursor:pointer}
+.import-btn:hover{background:var(--fill)}
+.picker-scrim{position:absolute;inset:0;z-index:9;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .25s}
+.picker-scrim.show{opacity:1;pointer-events:auto}
+.picker{position:absolute;left:0;right:0;top:7%;bottom:0;z-index:9;background:#F2F2F7;color:#000;border-radius:12px 12px 0 0;transform:translateY(100%);transition:transform .32s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;overflow:hidden}
+html[data-appearance="dark"] .picker{background:#1C1C1E;color:#fff}
+.picker.show{transform:none}
+.pk-bar{height:52px;display:flex;align-items:center;padding:0 10px;flex:none}
+.pk-btn{background:none;border:0;color:#007AFF;font:400 17px var(--sans);cursor:pointer;padding:6px 8px;min-width:84px;text-align:left}
+.pk-btn:disabled{color:#8E8E93;opacity:.45}
+.pk-btn.right{text-align:right;font-weight:600}
+html[data-appearance="dark"] .pk-btn{color:#0A84FF}
+.pk-title{flex:1;text-align:center;font:600 17px var(--sans)}
+.pk-crumb{height:44px;display:flex;align-items:center;padding:0 10px;border-bottom:.5px solid rgba(60,60,67,.29);flex:none}
+html[data-appearance="dark"] .pk-crumb{border-color:rgba(84,84,88,.6)}
+.pk-crumb button{display:flex;align-items:center;gap:2px;background:none;border:0;color:#007AFF;font:400 17px var(--sans);cursor:pointer;padding:4px 8px;min-width:84px}
+html[data-appearance="dark"] .pk-crumb button{color:#0A84FF}
+.pk-crumb button svg{width:24px;height:24px}
+.pk-crumb .loc{flex:1;text-align:center;font:600 17px var(--sans)}
+.pk-crumb .sp{min-width:84px}
+.pk-list{flex:1;overflow-y:auto;padding:20px 16px 24px}
+.pk-row{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:0 16px;background:#fff;color:#000;cursor:pointer;font:400 17px var(--sans);user-select:none}
+html[data-appearance="dark"] .pk-row{background:#2C2C2E;color:#fff}
+.pk-row:first-child{border-radius:10px 10px 0 0}.pk-row:last-child{border-radius:0 0 10px 10px}
+.pk-row+.pk-row::before{content:"";position:absolute;left:64px;right:0;top:0;height:1px;background:rgba(60,60,67,.29);transform:scaleY(.5)}
+html[data-appearance="dark"] .pk-row+.pk-row::before{background:rgba(84,84,88,.6)}
+.pk-row .ic{width:36px;height:36px;flex:none;display:grid;place-items:center}
+.pk-row .ic svg{width:32px;height:32px;color:#3F9BF7}
+.pk-main{flex:1;min-width:0}
+.pk-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-sub{font:400 13px var(--sans);color:#8E8E93;margin-top:2px}
+.pk-doc{position:relative;width:28px;height:34px;border:1.5px solid #8E8E93;border-radius:3px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;font:600 7px var(--sans);color:#8E8E93}
+.pk-doc::before{content:"";position:absolute;top:-1.5px;right:-1.5px;width:8px;height:8px;border-left:1.5px solid #8E8E93;border-bottom:1.5px solid #8E8E93;background:#fff;border-radius:0 3px 0 0}
+html[data-appearance="dark"] .pk-doc::before{background:#2C2C2E}
+.pk-check{width:22px;height:22px;border-radius:50%;border:1.5px solid #C7C7CC;flex:none;display:grid;place-items:center}
+html[data-appearance="dark"] .pk-check{border-color:#636366}
+.pk-check svg{width:13px;height:13px;color:#fff;display:none}
+.pk-row.sel .pk-check{background:#007AFF;border-color:#007AFF}
+html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-color:#0A84FF}
+.pk-row.sel .pk-check svg{display:block}
+.alert{position:absolute;left:50%;top:50%;z-index:10;width:280px;transform:translate(-50%,-50%) scale(.92);opacity:0;pointer-events:none;background:var(--menu);border-radius:14px;text-align:center;transition:opacity .15s,transform .15s;overflow:hidden}
+.alert.show{opacity:1;pointer-events:auto;transform:translate(-50%,-50%);box-shadow:0 0 0 200vmax rgba(0,0,0,.32)}
+.alert .body{padding:20px 20px 18px}
+.alert h3{font:600 17px/22px var(--sans);color:var(--label)}
+.alert p{margin-top:4px;font:400 13px/18px var(--sans);color:var(--label2)}
+.alert p b{color:var(--label);font-weight:500}
+.alert ul{list-style:none;margin:10px 0 0;padding-top:8px;border-top:1px solid var(--sep);text-align:left;max-height:84px;overflow:auto}
+.alert li{font:400 12px/18px var(--sans);color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alert button{width:100%;height:44px;background:none;border:0;border-top:1px solid var(--sep);color:var(--accent);font:400 17px var(--sans);cursor:pointer}
+
+/* ---------- 播放页 ---------- */
+.player{position:absolute;inset:0;background:var(--bg);transform:translateY(100%);transition:transform .34s cubic-bezier(.2,.8,.2,1);z-index:5;display:flex;flex-direction:column;padding-top:54px;user-select:none}
+.player.open{transform:none}
+.player.dragging{transition:none}
+#dragZone{flex:1;display:flex;flex-direction:column;min-height:0}
+.player-top{height:46px;display:flex;flex-direction:column;align-items:center;gap:9px;cursor:grab;flex:none}
+.grabber{width:36px;height:5px;border-radius:2.5px;background:var(--label3);border:0;padding:0;margin-top:8px;cursor:pointer}
+.context{font:400 12px/16px var(--sans);color:var(--mute);letter-spacing:.02em}
+.player-body{flex:1;display:flex;flex-direction:column;align-items:center;width:84%;margin:0 auto;padding-bottom:64px}
+.caption{width:100%;margin:26px 0 30px}
+.p-title{font:500 22px/28px var(--serif);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.p-sub{margin-top:8px;font:400 15px/20px var(--sans);color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.progress{width:100%;margin-top:auto;position:relative;height:52px;cursor:pointer;touch-action:none}
+.track{position:absolute;left:0;right:0;top:16px;height:2px;background:var(--fill)}
+.fill{height:100%;width:0;background:var(--accent);position:relative}
+.knob{position:absolute;right:-5px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .15s}
+.progress.scrubbing .knob{opacity:1}
+.times{position:absolute;left:0;right:0;top:28px;display:flex;justify-content:space-between;font:400 11px/14px var(--sans);color:var(--label2);font-variant-numeric:tabular-nums}
+.controls-main{width:100%;display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding:0 10px}
+.controls-sub{width:100%;display:flex;justify-content:space-between;align-items:center;margin-top:24px;padding:0 22px}
+.ctl{background:none;border:0;color:var(--label);display:grid;place-items:center;width:48px;height:48px;cursor:pointer;padding:0}
+.ctl.big{width:64px;height:64px}
+.ctl svg{width:30px;height:30px}
+.ctl.big svg{width:40px;height:40px}
+.ctl.sm{width:36px;height:36px;color:var(--label2)}
+.ctl.sm svg{width:21px;height:21px}
+.ctl.on{color:var(--accent)}
+
+/* 队列面板（占位） */
+.sheet{position:absolute;inset:0;z-index:8;pointer-events:none}
+.sheet.show{pointer-events:auto}
+.sheet-scrim{position:absolute;inset:0;background:rgba(0,0,0,.4);opacity:0;transition:opacity .25s}
+.sheet-panel{position:absolute;left:0;right:0;bottom:0;max-height:76%;display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--sep);transform:translateY(100%);transition:transform .3s cubic-bezier(.2,.8,.2,1);padding:10px 0 0}
+.sheet.show .sheet-scrim{opacity:1}
+.sheet.show .sheet-panel{transform:none}
+.sheet-handle{width:36px;height:5px;border-radius:2.5px;background:var(--label3);margin:0 auto 16px;flex:none}
+.sheet-head{padding:0 20px;flex:none}
+.sheet-title{font:600 17px/22px var(--sans);margin-bottom:6px}
+.sheet-title span{font:400 13px var(--sans);color:var(--label2);margin-left:8px}
+.sheet-list{flex:1;overflow-y:auto;padding:0 0 120px;scrollbar-width:none}
+.sheet-list::-webkit-scrollbar{display:none}
+.sheet-list .dim{opacity:.5}
+
+/* ---------- PRD ---------- */
+.prd{display:none;width:100%;max-width:780px;padding:6px 4px 60px;font:400 15px/26px var(--sans)}
+.prd.show{display:block}
+.prd h1{font:600 32px/40px var(--serif);margin:8px 0 4px}
+.prd .lead{color:var(--label2);margin-bottom:18px}
+.prd .toc{display:flex;flex-wrap:wrap;gap:6px 18px;font:400 13px/18px var(--sans);color:var(--label2);border-top:1px solid var(--sep);border-bottom:1px solid var(--sep);padding:10px 0;margin:14px 0 4px}
+.prd .toc a{text-decoration:none}
+.prd .toc a:hover{color:var(--label)}
+.prd h2{font:600 22px/30px var(--serif);margin:44px 0 8px}
+.prd h3{font:600 15px/22px var(--sans);margin:18px 0 4px;color:var(--label2)}
+.prd p{margin:6px 0}
+.prd ul,.prd ol{padding-left:20px;margin:6px 0}
+.prd li{margin:3px 0}
+.prd table{width:100%;border-collapse:collapse;margin:10px 0 14px}
+.prd th,.prd td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--sep)}
+.prd th{font:500 13px/20px var(--sans);color:var(--label2);width:92px;white-space:nowrap}
+.prd td{font-size:14.5px;line-height:24px}
+.prd .cols{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:8px}
+.prd .yes li::marker{color:var(--accent)}
+.prd .no{color:var(--label2)}
+.prd code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--fill);padding:1px 5px}
+.prd pre{font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--studio2);border:1px solid var(--edge);padding:14px 16px;overflow:auto;white-space:pre-wrap;margin:8px 0 12px}
+.swatches{display:flex;flex-wrap:wrap;gap:14px 22px;margin:10px 0}
+.sw{display:flex;align-items:center;gap:10px;font-size:13px;line-height:18px;color:var(--label2)}
+.sw i{display:block;width:30px;height:30px;border:1px solid var(--edge)}
+.sw b{display:block;color:var(--label);font-weight:500}
+.specimen{border:1px solid var(--edge);background:var(--studio2);padding:16px 18px;margin:10px 0}
+.specimen .s1{font:600 34px/40px var(--serif)}
+.specimen .s2{font:500 22px/28px var(--serif);margin-top:8px}
+.specimen .s3{font:400 17px/22px var(--serif);margin-top:8px}
+.specimen .s4{font:400 15px/20px var(--sans);color:var(--label2);margin-top:8px}
+.specimen .s5{font:400 13px/18px var(--sans);color:var(--label3);margin-top:4px}
+.s6{font:600 17px/22px var(--sans);margin-top:14px}
+@media (max-width:640px){.prd .cols{grid-template-columns:1fr}.studio{padding:12px 12px 32px}.brand small{display:none}}
+</style>
+</head>
+<body>
+<div class="studio">
+  <div class="toolbar">
+    <div class="brand">moff<small>PRD demo · v2 原型</small></div>
+    <div class="seg" role="group" aria-label="视图">
+      <button data-view="proto" aria-pressed="true">原型</button>
+      <button data-view="prd" aria-pressed="false">PRD</button>
+    </div>
+    <div class="seg" role="group" aria-label="外观">
+      <button data-appearance="light" aria-pressed="false">明</button>
+      <button data-appearance="dark" aria-pressed="false">暗</button>
+    </div>
+  </div>
+
+  <!-- ================= 原型 ================= -->
+  <div class="stage" id="stage">
+    <div class="phone-wrap" id="wrap">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="statusbar">
+          <span class="time">9:41</span>
+          <svg width="72" height="14" viewBox="0 0 72 14" fill="currentColor" aria-hidden="true">
+            <rect x="0" y="8.5" width="3" height="4.5" rx="1"/><rect x="4.5" y="6.5" width="3" height="6.5" rx="1"/><rect x="9" y="4" width="3" height="9" rx="1"/><rect x="13.5" y="1.5" width="3" height="11.5" rx="1"/>
+            <path d="M27.2 5.9a7.4 7.4 0 0 1 9.6 0l-1.3 1.5a5.4 5.4 0 0 0-7 0z"/><path d="M29.4 8.4a4.2 4.2 0 0 1 5.2 0l-1.3 1.5a2.2 2.2 0 0 0-2.6 0z"/><circle cx="32" cy="11.6" r="1.1"/>
+            <rect x="44.5" y="1" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="46.5" y="3" width="16" height="8" rx="1.5"/><path d="M69.3 4.8v4.4a2.4 2.4 0 0 0 0-4.4z" fill-opacity=".4"/>
+          </svg>
+        </div>
+
+        <div class="app">
+          <div class="screen" id="stack"></div>
+
+          <div class="mini" id="mini" role="button" aria-label="打开播放页">
+            <div class="cover mini-art" id="mArt"><span></span><img alt=""></div>
+            <div class="mini-text"><div class="mini-title" id="mTitle"></div><div class="mini-sub" id="mSub"></div></div>
+            <button class="ctl sm" id="mPrev" aria-label="上一首"></button>
+            <button class="ctl" id="mPlay" aria-label="播放"></button>
+            <button class="ctl sm" id="mNext" aria-label="下一首"></button>
+          </div>
+        </div>
+
+        <!-- 播放页 -->
+
+        <!-- 播放页 -->
+        <div class="player" id="player" aria-hidden="true">
+          <div id="dragZone">
+            <div class="player-top">
+              <button class="grabber" id="grabber" aria-label="收起播放页"></button>
+              <div class="context" id="pContext">正在播放 · 歌曲</div>
+            </div>
+            <div class="player-body">
+              <div class="artwork cover lg" id="pArt"><span></span><img alt=""></div>
+              <div class="caption"><div class="p-title" id="pTitle"></div><div class="p-sub" id="pSub"></div></div>
+              <div class="progress" id="progress" aria-label="进度">
+                <div class="track"><div class="fill" id="pFill"><div class="knob"></div></div></div>
+                <div class="times"><span id="pElapsed">0:00</span><span id="pRemain">-0:00</span></div>
+              </div>
+              <div class="controls-main">
+                <button class="ctl" id="btnPrev" aria-label="上一首"></button>
+                <button class="ctl big" id="btnPlay" aria-label="播放"></button>
+                <button class="ctl" id="btnNext" aria-label="下一首"></button>
+              </div>
+              <div class="controls-sub">
+                <button class="ctl sm" id="btnShuffle" aria-label="随机"></button>
+                <button class="ctl sm" id="btnRepeat" aria-label="循环"></button>
+                <button class="ctl sm" id="btnQueue" aria-label="队列"></button>
+                <button class="ctl sm" id="btnFav" aria-label="收藏"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 队列面板：第二版 -->
+        <div class="sheet" id="sheet" aria-hidden="true">
+          <div class="sheet-scrim" id="sheetScrim"></div>
+          <div class="sheet-panel">
+            <div class="sheet-handle"></div>
+            <div class="sheet-head"><div class="sheet-title">队列<span id="qSource"></span></div></div>
+            <div class="sheet-list" id="qList"></div>
+          </div>
+        </div>
+
+        <div class="home"></div>
+
+        <!-- 「…」菜单 -->
+        <div class="menu-scrim" id="menuScrim"></div>
+        <div class="menu" id="menu" role="menu" aria-hidden="true">
+          <button role="menuitem" id="miImport"></button>
+          <button role="menuitem" data-nav="settings" id="miSettings"></button>
+        </div>
+
+        <!-- 导入：系统「文件」选择器（模拟，用系统样式） -->
+        <div class="picker-scrim" id="pkScrim"></div>
+        <div class="picker" id="picker" aria-hidden="true">
+          <div class="pk-bar"><button class="pk-btn" id="pkCancel">取消</button><div class="pk-title">选择音乐</div><button class="pk-btn right" id="pkAdd">添加</button></div>
+          <div class="pk-crumb" id="pkCrumb"></div>
+          <div class="pk-list" id="pkList"></div>
+        </div>
+        <!-- 导入完成卡片 -->
+        <div class="alert" id="alert" role="alertdialog" aria-hidden="true"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PRD ================= -->
+  <main class="prd" id="prd">
+    <h1>moff · 产品需求文档</h1>
+    <p class="lead">离线、本地、不登录的音乐播放器。只为一个人做。本页随原型同步更新；原型中的示例数据是虚构的，只用来验证布局（长曲名、无标签文件）。示例封面取自 iTunes Search API 的真实专辑图，仅用于原型。</p>
+    <nav class="toc"><a href="#def">1 定义</a><a href="#scope">2 范围</a><a href="#decisions">3 已定决策</a><a href="#visual">4 视觉规范</a><a href="#pages">5 页面清单</a><a href="#model">6 数据模型</a><a href="#plan">7 实施顺序</a><a href="#open">8 已采纳的取舍</a></nav>
+
+    <h2 id="def">1. 定义</h2>
+    <table>
+      <tr><th>一句话</th><td>把本地音乐装进手机，安静地听完。</td></tr>
+      <tr><th>用户</th><td>我自己。单用户，无账号体系。</td></tr>
+      <tr><th>平台</th><td>iPhone 17 Pro Max，iOS 27.0 起；原生 Swift + SwiftUI，Xcode 27.2。</td></tr>
+      <tr><th>分发</th><td>免费 Apple ID 自签安装：7 天过期，连 Mac 重装，数据保留。不上架。</td></tr>
+      <tr><th>格式</th><td>MP3 / M4A(AAC) / WAV / FLAC。iOS 11 起系统解码 FLAC。</td></tr>
+    </table>
+
+    <h2 id="scope">2. 范围</h2>
+    <div class="cols">
+      <div><h3>做</h3><ul class="yes">
+        <li>从系统「文件」App 导入本地音乐</li>
+        <li>播放 / 暂停 / 上下首 / 进度拖动</li>
+        <li>后台播放；锁屏与控制中心控制</li>
+        <li>按歌曲 / 歌手 / 专辑浏览，基础搜索</li>
+        <li>最近播放、简单收藏</li>
+        <li>播放队列面板（以所在列表为队列，可移除）</li>
+      </ul></div>
+      <div><h3>不做</h3><ul class="no">
+        <li>登录、服务端、在线流媒体</li>
+        <li>加密格式（.ncm / .qmc）、APE 等小众格式</li>
+        <li>歌词、均衡器、可视化</li>
+        <li>直拖文件通道（已决定先不做）</li>
+        <li>歌单（v1 不做，用队列面板代替；v1.5 再议）</li>
+        <li>iPad 专项适配、Android</li>
+      </ul></div>
+    </div>
+
+    <h2 id="decisions">3. 已定决策</h2>
+    <table>
+      <tr><th>命名</th><td>工程名 <code>moff</code>，Bundle ID <code>com.mylo.moff</code>。定了不改：改了就是另一个 App，数据不跟随。</td></tr>
+      <tr><th>导入</th><td>只用 App 内「文件」选择器（<code>.fileImporter</code>，可选文件或文件夹），拷入沙盒 <code>Documents/Music/</code>。不做直拖通道。</td></tr>
+      <tr><th>配色</th><td>明暗跟随系统，自定义色表：深底 <code>#141618</code> / 文字 <code>#E6E4DF</code> / 次级文字 <code>#8B929B</code>；浅底 <code>#F2F2F2</code>（派生）/ 文字 <code>#1C1C1E</code> / 次级文字 <code>#60666E</code>；分割线与非激活图标用 <code>#6B7280</code>（半透明）。accent 只有一个：苔绿 <code>#76A67E</code> / <code>#3F7A4E</code>（深 / 浅，对底对比 6.5 : 1 / 4.6 : 1）；accent 面积 ≤10%。不用灰褐，不用蓝紫渐变。</td></tr>
+      <tr><th>意象</th><td>荒原 / 界石。孤寂、空旷的抽象氛围，靠留白与克制的层级表达，不靠地貌或装饰。</td></tr>
+      <tr><th>风格</th><td>克制 · 留白 · 文学性 · 冷。曲名、歌手用系统衬线（New York / 宋体），其余 SF Pro / 苹方；封面是唯一的大面积图像——不模糊、不渐变、不可视化、不取色；线性图标，无大圆按钮，圆角极小（列表缩略图 2px）或直角（播放页封面）；动效少、短、无弹性；曲名最多两行，超出省略。</td></tr>
+      <tr><th>播放界面</th><td>自上而下：来源行 → 封面（宽 84%，紧贴来源行，直角）→ 曲名（衬线，最多两行，左对齐到封面左缘）+ 歌手 · 专辑（次级灰）→ 留白 → 细进度线 + 时间 → 主控制一行（上一首 / 播放暂停 / 下一首）→ 次级一行（随机 / 循环 / 队列 / 收藏）。控制区压底：主控制中心 ≈ 800pt，次级 ≈ 880pt（屏高 956）。视觉权重：封面 &gt; 曲名 / 歌手 &gt; 控制 &gt; 进度 &gt; 次级。</td></tr>
+      <tr><th>交互</th><td>点迷你播放器进入，下滑收起；按钮切歌，不做封面滑动；拖进度线，松手生效；心形按钮 + 列表左滑收藏；底部按钮弹出队列；列表点即播，以所在列表为队列。不自创手势、不长按快进、不摇一摇、不做可视化。</td></tr>
+      <tr><th>技术</th><td>Swift + SwiftUI，零第三方依赖。单个 <code>AVPlayer</code> + 自管队列；曲库存 JSON（Codable）；<code>Track.id</code> = 文件内容 SHA-256；元数据按 <code>commonKey</code> 读取；ImageIO 生成缩略图；<code>MPNowPlayingInfoCenter</code> + <code>MPRemoteCommandCenter</code> 接锁屏与控制中心。</td></tr>
+      <tr><th>导航</th><td>无标签栏，曲库是唯一根页面。右上角两个图标：放大镜（推入搜索页）与「…」（菜单：导入音乐 / 设置）。推入的页面顶部是返回键 + 标题，与根页面图标行同高。底部只保留迷你播放器。</td></tr>
+    </table>
+
+    <h2 id="visual">4. 视觉规范</h2>
+    <p>原型里的取值。App 里做成自定义颜色集（深 / 浅两档），不再用系统语义色。</p>
+    <div class="swatches">
+      <div class="sw"><i style="background:#141618"></i><div><b>深 · 底</b>#141618</div></div>
+      <div class="sw"><i style="background:#E6E4DF"></i><div><b>深 · 文字</b>#E6E4DF</div></div>
+      <div class="sw"><i style="background:#8B929B"></i><div><b>深 · 次级文字</b>#8B929B<br>对底对比 5.8:1</div></div>
+      <div class="sw"><i style="background:#F2F2F2"></i><div><b>浅 · 底</b>#F2F2F2</div></div>
+      <div class="sw"><i style="background:#1C1C1E"></i><div><b>浅 · 文字</b>#1C1C1E</div></div>
+      <div class="sw"><i style="background:#60666E"></i><div><b>浅 · 次级文字</b>#60666E<br>对底对比 5.2:1</div></div>
+      <div class="sw"><i style="background:#76A67E"></i><div><b>accent · 苔绿（深底）</b>#76A67E<br>对底对比 6.5:1</div></div>
+      <div class="sw"><i style="background:#3F7A4E"></i><div><b>苔绿（浅底）</b>#3F7A4E<br>对底对比 4.6:1</div></div>
+    </div>
+    <div class="specimen">
+      <div class="s1">曲库</div>
+      <div class="s5">大标题 · 衬线 · 34 / 600</div>
+      <div class="s2">Champagne Supernova</div>
+      <div class="s5">播放页曲名 · 衬线 · 22 / 500 · 最多两行</div>
+      <div class="s3">There Is a Light That Never Goes Out</div>
+      <div class="s5">列表曲名 · 衬线 · 17 / 400</div>
+      <div class="s4">Oasis · (What's the Story) Morning Glory? · 7:27</div>
+      <div class="s5">歌手 · 专辑 · 时间 · SF Pro / 苹方 · 13–15 · 次级灰</div>
+      <div class="s6">歌曲</div>
+      <div class="s5">内联导航标题 · SF Pro · 17 / 600 · 仅在大标题滚出后出现</div>
+    </div>
+
+    <h2 id="pages">5. 页面清单</h2>
+    <p><b>v1</b> = 第一阶段实现；<b>v2</b> = 后续阶段，仍在项目范围内（不是不做）。</p>
+    <table>
+      <tr><th>曲库</th><td><b>v1</b> · 右上角：搜索、更多（导入音乐 / 设置）；大标题 + 统计；「最近播放」区块（标题可点进曲目列表；下方封面架 4 张是最近播放的专辑，按专辑去重，点开进专辑页）；入口行：专辑 / 歌曲 / 收藏 / 歌手；底部迷你播放器。曲库为空时显示导入引导。</td></tr>
+      <tr><th>导入音乐</th><td><b>v1</b> · 入口：「…」菜单 → 导入音乐；曲库为空时页面中央「还没有音乐」+「从「文件」导入」。流程：系统「文件」选择器（多选文件或文件夹）→ 回曲库，大标题下一行「正在导入 n / m」+ 细进度线，不挡操作，每首入库即出现在列表 → 完成卡片：已添加 / 跳过（与曲库重复）/ 失败（列原因）。规则：按内容哈希去重；文件夹保留层级拷入沙盒；无标签回退文件名。原型：模拟系统选择器（系统样式），128 首，约 8 秒导完。</td></tr>
+      <tr><th>设置</th><td><b>v2</b> · 推入页：关于 moff（版本、签名 7 天到期提示）、清理缺失文件记录。外观跟随系统，不提供开关。</td></tr>
+      <tr><th>歌曲</th><td><b>v1</b> · 按曲名排序；行 = 44px 封面 + 曲名（衬线）+ 歌手 · 专辑 + 时长；点即播；左滑收藏；正在播放的曲名标 accent。</td></tr>
+      <tr><th>专辑</th><td><b>v1</b> · 3 列封面网格（专辑名 + 歌手）→ 专辑详情：封面、专辑名、歌手、按序号的曲目。</td></tr>
+      <tr><th>歌手</th><td><b>v1</b> · 歌手列表（n 张专辑 · m 首）→ 歌手详情：专辑 + 全部歌曲。</td></tr>
+      <tr><th>最近播放</th><td><b>v1</b> · 按 lastPlayedAt 倒序，今天 / 昨天 / 本周 / 更早分组。</td></tr>
+      <tr><th>收藏</th><td><b>v1</b> · 收藏曲目，按曲名排序（排序键剥离开头标点后按本地化顺序）；左滑取消。Track 只存 <code>isFavorite</code>，不记收藏时间。</td></tr>
+      <tr><th>播放页</th><td><b>v1</b> · 按线框：收起柄、来源、封面 84% 贴在来源行下，曲名 / 歌手紧跟封面（图注关系）；细进度线、主控制一行、次级一行贴底（主控制中心 ≈ 800pt，次级 ≈ 880pt，单手可达）；多余空白放在歌手行与进度线之间。下滑收起。</td></tr>
+      <tr><th>迷你播放器</th><td><b>v1</b> · 小封面 + 曲名 + 歌手；上一首 / 播放暂停 / 下一首；点其余区域进入播放页。</td></tr>
+      <tr><th>队列</th><td><b>v1</b> · 播放页「队列」按钮弹出底部面板（约 76% 高）；三段：正在播放 / 接下来 / 已播放（淡显）；点任意行切到该曲；左滑「移除」只从队列移除，不动曲库；随机开启时按随机顺序显示。拖动排序不做。</td></tr>
+      <tr><th>搜索</th><td><b>v2</b> · 右上角放大镜推入；搜索框置顶，实时过滤；歌曲 / 专辑 / 歌手三组。</td></tr>
+    </table>
+
+    <h2 id="model">6. 数据模型</h2>
+<pre>Track {
+  id: String            // 文件内容 SHA-256；改名、移动都不变
+  path: String          // 相对 Documents
+  title, artist, album  // 缺标签时回退：文件名 / 未知歌手 / 未知专辑
+  trackNumber: Int?
+  duration: TimeInterval
+  artwork: String?      // 封面文件名；按图片内容哈希去重
+  bytes: Int64
+  modifiedAt: Date
+  isMissing: Bool       // 文件消失时标记，不删记录
+  isFavorite: Bool
+  playCount: Int
+  lastPlayedAt: Date?
+}</pre>
+    <ul>
+      <li>歌手、专辑由 <code>[Track]</code> 分组算出，不单独存。</li>
+      <li>存储：<code>Documents/Music/</code> 音频（排除 iCloud 备份）；<code>Application Support/library.json</code>；<code>Application Support/Artwork/</code> 原图 + 缩略图。</li>
+      <li>搜索用 <code>localizedStandardContains</code> 匹配标题、歌手、专辑。</li>
+    </ul>
+
+    <h2 id="plan">7. 实施顺序</h2>
+    <ol>
+      <li><code>PlayerStore</code> 最小版：一首内置歌曲，播放 / 暂停 / 上下首 / 进度拖动；播放页（封面 + 曲名 + 歌手 + 进度线 + 控制）成型，真机出声。</li>
+      <li>哈希、导入、<code>library.json</code>。</li>
+      <li>元数据读取 + 曲库页。</li>
+      <li>队列、进度、播放页。</li>
+      <li>后台播放与锁屏控制。</li>
+      <li>搜索、最近播放、收藏。</li>
+    </ol>
+    <p>每步一个提交。开工前的准备：Xcode 登录 Apple ID、真机信任、新建工程时勾选 Git、部署目标从 27.2 改为 27.0、手机开启开发者模式。</p>
+
+    <h2 id="open">8. 已采纳的取舍（原型里先定下的细节）</h2>
+    <ul>
+      <li>「最近播放」没有记录时整块隐藏（不占位、不写「还没有播放记录」），第一次播放后才出现。</li>
+      <li>播放页曲名左对齐到封面左缘，像画册图注，不居中。</li>
+      <li>播放页封面 84% 宽、贴在来源行下，曲名紧跟封面；多余空白放在歌手行与进度线之间（约 130pt），进度与两行控制贴底。</li>
+      <li>所有推入的页面（列表、专辑、歌手）都用衬线大标题 + 统计，大标题随内容滚走后才出现 SF Pro 内联标题；返回标签 = 上一页的标题。</li>
+      <li>进度线的圆点只在拖动时出现。</li>
+      <li>示例封面是真实专辑图（iTunes），App 里的封面来自文件内嵌或同目录图片，呈现效果以真机为准。</li>
+      <li>多歌手标签（如「马友友, Ennio Morricone」）按原字符串整体归为一个歌手，不拆分。</li>
+    </ul>
+  </main>
+</div>
+
+<script>
+(function(){
+const W=440,H=956;let SCALE=1;
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>{s=Math.max(0,Math.floor(s));return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+
+/* ---------- 图标（线性，1.5px） ---------- */
+const ic=(p,fill='none')=>`<svg viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const HEART='<path d="M12 20.3S3.6 15.4 2.6 10.6C1.9 7.3 4.1 4.3 7.3 4.3c1.9 0 3.5 1.1 4.7 2.9 1.2-1.8 2.8-2.9 4.7-2.9 3.2 0 5.4 3 4.7 6.3-1 4.8-9.4 9.7-9.4 9.7z"/>';
+const I={
+  play:ic('<path d="M7.5 4.8v14.4L19.5 12z"/>'),
+  pause:ic('<path d="M8.5 5v14M15.5 5v14"/>'),
+  prev:ic('<path d="M6 5.5v13"/><path d="M19 6.6v10.8L9.5 12z"/>'),
+  next:ic('<path d="M18 5.5v13"/><path d="M5 6.6v10.8L14.5 12z"/>'),
+  shuffle:ic('<path d="M3 7h3.4l11.2 10H21"/><path d="M3 17h3.4l2.8-2.5"/><path d="M14.8 9.5 17.6 7H21"/><path d="M18.5 4 21.5 7l-3 3"/><path d="M18.5 14l3 3-3 3"/>'),
+  repeat:ic('<path d="M17 2.5 21 6.5l-4 4"/><path d="M3 12V10a3.5 3.5 0 0 1 3.5-3.5H21"/><path d="M7 21.5l-4-4 4-4"/><path d="M21 12v2a3.5 3.5 0 0 1-3.5 3.5H3"/>'),
+  queue:ic('<path d="M4 6.5h12M4 12h12M4 17.5h8"/><path d="M20 6.5v8.8"/><circle cx="18" cy="17" r="2"/>'),
+  heart:ic(HEART), heartFill:ic(HEART,'currentColor'),
+  chevL:ic('<path d="M15 18l-6-6 6-6"/>'), chevR:ic('<path d="M9 18l6-6-6-6"/>'),
+  search:ic('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+  more:ic('<circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="2" fill="currentColor" stroke="none"/>'),
+  import:ic('<path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 14.5v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/>'),
+  gear:ic('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'),
+  remove:ic('<path d="M5 12h14"/>'),
+  music:ic('<path d="M9 18V5.5l11.5-2V16"/><circle cx="6.5" cy="18" r="2.6"/><circle cx="18" cy="16" r="2.6"/>'),
+};
+
+/* ---------- 示例数据（虚构；封面为真实专辑图，仅用于原型） ---------- */
+const ALBUMS={
+  DM:['Definitely Maybe','#5C5A55','DM'], MG:["(What's the Story) Morning Glory?",'#6A5E52','MG'],
+  PL:['Parklife','#56624F','PL'], DC:['Different Class','#6E5A5A','DC'], DMS:['Dog Man Star','#4B4F63','DS'],
+  OK:['OK Computer','#5F6A72','OK'], QD:['The Queen Is Dead','#7A6E63','QD'], DU:['Dummy','#3E4A52','Du'],
+  UN:['Untrue','#4A4A48','Un'], LC:['London Calling','#55524E','LC'], LP:['LP1','#6A6F5A','LP'],
+  YY:['Yo-Yo Ma Plays Ennio Morricone','#4C4A45','马'], BE:['Beethoven: 9 Symphonies','#585048','III'],
+  SA:['Selected Ambient Works 85–92','#3D5560','SA'], TO:['Turn On the Bright Lights','#4D4F57','TO'],
+  UP:['Unknown Pleasures','#57575A','UP'], MZ:['Mezzanine','#4E4E55','MZ'], UNK:['未知专辑','#3A3A3C','·'],
+};
+const RAW=[
+  ['Hello','Oasis','DM',1,201], ['Live Forever','Oasis','DM',3,276], ['Champagne Supernova','Oasis','MG',12,447,{fav:1,last:72}],
+  ['Girls & Boys','Blur','PL',1,291], ['Common People','Pulp','DC',1,350], ['The Wild Ones','Suede','DMS',7,289],
+  ['Let Down','Radiohead','OK',4,299,{fav:1,last:2}], ['Bigmouth Strikes Again','The Smiths','QD',1,230],
+  ['There Is a Light That Never Goes Out','The Smiths','QD',9,242], ['Glory Box','Portishead','DU',11,302],
+  ['Archangel','Burial','UN',3,238,{last:26}], ['London Calling','The Clash','LC',1,200], ['Never Meant','American Football','LP',1,232],
+  ['Brian DePalma Suite: Death Theme from "The Untouchables"','马友友, Ennio Morricone, Roma Sinfonietta','YY',5,190,{last:120,plays:23}],
+  ['Symphony No. 3 in E-flat major, Op. 55 "Eroica": II. Marcia funebre: Adagio assai','Berliner Philharmoniker, Herbert von Karajan','BE',2,852],
+  ['Xtal','Aphex Twin','SA',1,294,{fav:1}], ['NYC','Interpol','TO',6,259], ['Disorder','Joy Division','UP',1,209],
+  ['Teardrop','Massive Attack','MZ',4,269], ['Track 01','未知歌手','UNK',null,227],
+];
+let TRACKS=RAW.map((r,i)=>({id:'t'+i,title:r[0],artist:r[1],akey:r[2],album:ALBUMS[r[2]][0],no:r[3],dur:r[4],
+  fav:!!(r[5]&&r[5].fav),plays:(r[5]&&r[5].plays)||0,last:r[5]&&r[5].last?Date.now()-r[5].last*36e5:null}));
+const LIB={full:TRACKS,empty:[]};
+
+/* ---------- 状态 ---------- */
+const S={queue:TRACKS.map(t=>t.id),cur:6,playing:false,pos:0,shuffle:false,repeat:false,context:'歌曲',scrubbing:false};
+const cur=()=>TRACKS.find(t=>t.id===S.queue[S.cur]);
+const stack=$('#stack'), player=$('#player'), mini=$('#mini');
+let navStack=[], tab='library', suppressClick=false;
+const el=h=>{const d=document.createElement('div');d.innerHTML=h.trim();return d.firstElementChild};
+const sortKey=s=>s.replace(/^[^\p{L}\p{N}]+/u,'');
+const byTitle=(a,b)=>sortKey(a).localeCompare(sortKey(b),'zh-Hans-CN',{sensitivity:'base',numeric:true});
+const sortedTracks=()=>[...TRACKS].sort((a,b)=>byTitle(a.title,b.title));
+const recentTracks=()=>TRACKS.filter(t=>t.last).sort((a,b)=>b.last-a.last);
+
+/* ---------- 封面 ---------- */
+const IMG='onerror="this.style.display=\'none\';this.dataset.bad=1" onload="this.dataset.bad=\'\';this.style.display=\'\'"';
+const coverHTML=(k,cls='')=>`<div class="cover ${cls}" style="background:${ALBUMS[k][1]}"><span>${esc(ALBUMS[k][2])}</span><img src="covers/${k}.jpg" alt="" loading="lazy" ${IMG}></div>`;
+function setCover(elm,k){const a=ALBUMS[k],img=$('img',elm),src=`covers/${k}.jpg`;elm.style.background=a[1];$('span',elm).textContent=a[2];if(img.getAttribute('src')===src&&img.dataset.bad)return;img.style.display='';img.src=src}
+
+/* ---------- 页面 ---------- */
+// 大标题在内容里随滚动上移，内联标题只在大标题滚出导航栏后出现；返回标签由 push() 按上一页标题填
+const page=(title,body,meta='',large=true)=>{
+  const p=el(`<div class="page"><header class="nav-header"><button class="back">${I.chevL}<span>曲库</span></button><div class="nav-title"><span>${esc(title)}</span></div></header><div class="page-scroll">${large?`<header class="large-title"><h1>${esc(title)}</h1>${meta?`<div class="meta">${meta}</div>`:''}</header>`:''}${body}</div></div>`);
+  const sc=$('.page-scroll',p),hd=$('.nav-header',p),anchor=$(large?'.large-title':'.detail h2',p);
+  const check=()=>p.classList.toggle('scrolled',!!anchor&&anchor.getBoundingClientRect().bottom<=hd.getBoundingClientRect().bottom-8);
+  sc.addEventListener('scroll',check,{passive:true});check();p._title=title;return p;
+};
+const navHead=(k,n,v)=>`<button class="row" data-nav="${k}"><span>${n}</span><span class="value">${v}</span><span class="chev">${I.chevR}</span></button>`;
+const songRow=(t,thumb=true,act='fav')=>{const b=act==='remove'?`<button data-remove="${t.id}" aria-label="从队列移除">${I.remove}<span>移除</span></button>`:`<button data-fav="${t.id}" aria-label="收藏">${t.fav?I.heartFill:I.heart}<span>${t.fav?'取消收藏':'收藏'}</span></button>`;return `<div class="song-row" data-id="${t.id}"><div class="swipe-action">${b}</div><div class="song-content">${thumb?coverHTML(t.akey,'thumb'):''}<div class="t-main"><div class="t-title">${esc(t.title)}</div><div class="t-sub">${esc(t.artist)} · ${esc(t.album)}</div></div><span class="song-dur">${fmt(t.dur)}</span></div></div>`};
+const cell=(k,nav)=>{const a=ALBUMS[k];const artist=TRACKS.find(t=>t.akey===k).artist;return `<div class="cell" role="button" ${nav}><div class="cover" style="background:${a[1]}"><span>${esc(a[2])}</span><img src="covers/${k}.jpg" alt="" loading="lazy" ${IMG}></div><div class="cell-title">${esc(a[0])}</div><div class="cell-sub">${esc(artist)}</div></div>`};
+const item=(inner,nav)=>`<div class="item" role="button" ${nav}>${inner}<span class="chev">${I.chevR}</span></div>`;
+
+function libraryPage(){
+  const p=el(`<div class="page" data-lib><div class="page-scroll"><header class="root-bar"><button class="bar-btn" data-nav="search" aria-label="搜索">${I.search}</button><button class="bar-btn" id="btnMore" aria-label="更多">${I.more}</button></header><div class="sec-head link" role="button" data-nav="recent"><h2>最近播放</h2><span class="value"></span></div><div class="shelf"></div><header class="large-title"><h1>曲库</h1><div class="meta"></div><div class="import-status"><div class="txt"></div><div class="bar"><i></i></div></div></header><section class="group"></section><div class="empty-state"><h2>还没有音乐</h2><p>从「文件」导入本地音乐<br>支持 MP3 / M4A / WAV / FLAC</p><button class="import-btn" data-import>从「文件」导入</button></div></div></div>`);p._title='曲库';return p;
+}
+function refreshLibrary(){
+  const p=$('.page[data-lib]');if(!p)return;
+  const empty=!TRACKS.length;
+  $('.empty-state',p).classList.toggle('show',empty);
+  $('section',p).style.display=empty?'none':'';
+  const mins=Math.round(TRACKS.reduce((a,t)=>a+t.dur,0)/60);
+  $('.meta',p).textContent=empty?'':`${TRACKS.length} 首 · ${Math.floor(mins/60)} 小时 ${mins%60} 分`;
+  if(empty)return;
+  const m=mins;
+  const artists=new Set(TRACKS.map(t=>t.artist)).size, albums=new Set(TRACKS.map(t=>t.akey)).size;
+  const recent=recentTracks(), favs=TRACKS.filter(t=>t.fav).length;
+  // 最近播放没记录时整块隐藏，第一次播放后出现
+  $('.sec-head',p).style.display=recent.length?'':'none';$('.shelf',p).style.display=recent.length?'':'none';
+  $('.sec-head .value',p).textContent=recent.length?`${recent.length} 首`:'';
+  const recentAlbums=recent.filter((t,i)=>recent.findIndex(x=>x.akey===t.akey)===i).slice(0,4);
+  $('.shelf',p).innerHTML=recent.length?recentAlbums.map(t=>cell(t.akey,`data-nav="album:${t.akey}"`)).join(''):'<div class="empty">还没有播放记录。</div>';
+  $('section',p).innerHTML=[['albums','专辑',albums],['songs','歌曲',TRACKS.length],['favorites','收藏',`${favs} 首`],['artists','歌手',artists]].map(r=>navHead(...r)).join('');
+}
+const totalText=list=>{const m=Math.round(list.reduce((a,t)=>a+t.dur,0)/60);return `${list.length} 首 · ${Math.floor(m/60)} 小时 ${m%60} 分`};
+function songsPage(){
+  const list=sortedTracks(), p=page('歌曲',`<div class="list">${list.map(t=>songRow(t)).join('')}</div>`,totalText(list));
+  p._list=list;p._title='歌曲';return p;
+}
+function recentPage(){
+  const list=recentTracks(), day=864e5, today=new Date();today.setHours(0,0,0,0);
+  const grp=t=>{const d=today.getTime()-t.last;return d<=0?'今天':d<=day?'昨天':d<=6*day?'本周':'更早'};
+  let html='',last='';for(const t of list){const g=grp(t);if(g!==last){html+=`<div class="group-head">${g}</div>`;last=g}html+=songRow(t,false)}
+  const p=page('最近播放',`<div class="list">${html||'<div class="empty">还没有播放记录。</div>'}</div>`,`${list.length} 首`);
+  p._list=list;p._title='最近播放';return p;
+}
+function favoritesPage(){
+  const list=sortedTracks().filter(t=>t.fav), p=page('收藏',list.length?`<div class="list">${list.map(t=>songRow(t)).join('')}</div>`:'<div class="empty" style="padding-top:24px">还没有收藏的歌曲。在列表里左滑，或播放页点 ♥。</div>',`${list.length} 首`);
+  p._list=list;p._title='收藏';return p;
+}
+const artistList=()=>{const m=new Map();for(const t of TRACKS){const a=m.get(t.artist)||{albums:new Set(),n:0};a.albums.add(t.akey);a.n++;m.set(t.artist,a)}return [...m].sort((a,b)=>byTitle(a[0],b[0]))};
+function artistsPage(){
+  const al=artistList();
+  return page('歌手',`<div class="list">${al.map(([n,a])=>item(`<div class="t-main"><div class="t-title">${esc(n)}</div><div class="t-sub">${a.albums.size} 张专辑 · ${a.n} 首</div></div>`,`data-nav="artist:${encodeURIComponent(n)}"`)).join('')}</div>`,`${al.length} 位`);
+}
+const albumKeys=()=>Object.keys(ALBUMS).filter(k=>TRACKS.some(t=>t.akey===k)).sort((a,b)=>a==='UNK'?1:b==='UNK'?-1:byTitle(ALBUMS[a][0],ALBUMS[b][0]));
+const albumTracks=k=>TRACKS.filter(t=>t.akey===k).sort((a,b)=>(a.no??1e9)-(b.no??1e9));
+function albumsPage(){
+  const keys=albumKeys();
+  return page('专辑',`<div class="grid">${keys.map(k=>cell(k,`data-nav="album:${k}"`)).join('')}</div>`,`${keys.length} 张`);
+}
+function albumPage(k){
+  const ts=albumTracks(k),a=ALBUMS[k];
+  const p=page(a[0],`<div class="detail"><div class="cover" style="background:${a[1]}"><span>${esc(a[2])}</span><img src="covers/${k}.jpg" alt="" ${IMG}></div><h2>${esc(a[0])}</h2><div class="sub">${esc(ts[0].artist)} · ${ts.length} 首</div></div><div class="list">${ts.map(t=>songRow(t,false)).join('')}</div>`,'',false);
+  p._list=ts;p._title=a[0];return p;
+}
+function artistPage(n){
+  const ts=TRACKS.filter(t=>t.artist===n).sort((a,b)=>byTitle(a.album,b.album)||((a.no??1e9)-(b.no??1e9)));
+  const keys=[...new Set(ts.map(t=>t.akey))];
+  const body=`<div class="sec-head"><h2>专辑</h2></div><div class="list" style="padding-top:0">${keys.map(k=>item(`${coverHTML(k,'thumb')}<div class="t-main"><div class="t-title">${esc(ALBUMS[k][0])}</div></div>`,`data-nav="album:${k}"`)).join('')}</div><div class="sec-head"><h2>歌曲</h2></div><div class="list" style="padding-top:0">${ts.map(t=>songRow(t)).join('')}</div>`;
+  const p=page(n,body,`${keys.length} 张专辑 · ${ts.length} 首`);p._list=ts;p._title=n;return p;
+}
+const PLACEHOLDERS={
+  settings:['设置','v2',['关于 moff：版本、签名 7 天到期提示','清理缺失文件记录','外观跟随系统，不提供开关']],
+  search:['搜索','v2',['搜索框置顶，实时过滤','结果分三组：歌曲 / 专辑 / 歌手','匹配标题、歌手、专辑；无结果空状态']],
+};
+function placeholderPage(k,root=false){
+  const [n,tag,items]=PLACEHOLDERS[k];
+  return page(n,`<div class="ph"><div class="ph-tag">${tag}</div><p>这一页还没有画。计划包含：</p><ul>${items.map(i=>`<li>${i}</li>`).join('')}</ul></div>`);
+}
+const BUILDERS={songs:songsPage,recent:recentPage,artists:artistsPage,albums:albumsPage,favorites:favoritesPage,search:()=>placeholderPage('search'),settings:()=>placeholderPage('settings')};
+const build=k=>k.startsWith('album:')?albumPage(k.slice(6)):k.startsWith('artist:')?artistPage(decodeURIComponent(k.slice(7))):BUILDERS[k]();
+
+function push(k){const prev=navStack[navStack.length-1],p=build(k);$('.back span',p).textContent=prev?._title||'曲库';stack.appendChild(p);navStack.push(p);requestAnimationFrame(()=>requestAnimationFrame(()=>p.classList.add('in')))}
+function pop(){if(navStack.length<2)return;const p=navStack.pop();p.classList.remove('in');p.classList.add('out');setTimeout(()=>p.remove(),380)}
+function showRoot(){const p=libraryPage();stack.appendChild(p);navStack.push(p);p.classList.add('in');refreshLibrary()}
+
+/* ---------- 同步 ---------- */
+function syncProgress(){const t=cur();const pct=(S.pos/t.dur*100).toFixed(3)+'%';$('#pFill').style.width=pct;$('#mini').style.setProperty('--p',pct);$('#pElapsed').textContent=fmt(S.pos);$('#pRemain').textContent='-'+fmt(t.dur-Math.floor(S.pos))}
+function syncMini(){const t=cur();if(!t){mini.classList.add('hidden');return}mini.classList.remove('hidden');setCover($('#mArt'),t.akey);$('#mTitle').textContent=t.title;$('#mSub').textContent=t.artist;$('#mPlay').innerHTML=S.playing?I.pause:I.play;$('#mPlay').setAttribute('aria-label',S.playing?'暂停':'播放')}
+function syncRows(){$$('.song-row').forEach(r=>r.classList.toggle('playing',r.dataset.id===S.queue[S.cur]))}
+function syncPlayer(){
+  const t=cur();if(!t){syncMini();return}
+  setCover($('#pArt'),t.akey);
+  $('#pTitle').textContent=t.title;$('#pSub').textContent=`${t.artist} · ${t.album}`;
+  $('#pContext').textContent=`正在播放 · ${S.context}`;
+  $('#btnPlay').innerHTML=S.playing?I.pause:I.play;$('#btnPlay').setAttribute('aria-label',S.playing?'暂停':'播放');
+  $('#btnShuffle').classList.toggle('on',S.shuffle);$('#btnRepeat').classList.toggle('on',S.repeat);
+  $('#btnFav').innerHTML=t.fav?I.heartFill:I.heart;$('#btnFav').classList.toggle('on',t.fav);
+  syncProgress();syncMini();syncRows();
+  if(sheet.classList.contains('show'))renderQueue();
+}
+function markPlayed(t){t.plays++;t.last=Date.now();refreshLibrary()}
+function playFrom(list,id,title){S.queue=list.map(x=>x.id);S.cur=list.findIndex(x=>x.id===id);S.pos=0;S.playing=true;S.context=title||'歌曲';markPlayed(cur());syncPlayer()}
+function next(auto){
+  const n=S.queue.length;
+  if(S.shuffle&&n>1){let i;do{i=Math.floor(Math.random()*n)}while(i===S.cur);S.cur=i}
+  else{S.cur++;if(S.cur>=n){if(auto&&!S.repeat){S.cur=n-1;S.pos=0;S.playing=false;syncPlayer();return}S.cur=0}}
+  S.pos=0;S.playing=true;markPlayed(cur());syncPlayer();
+}
+function prev(){if(S.pos>3){S.pos=0;syncProgress();return}S.cur=(S.cur-1+S.queue.length)%S.queue.length;S.pos=0;S.playing=true;markPlayed(cur());syncPlayer()}
+function toggleFav(t){
+  t.fav=!t.fav;refreshLibrary();
+  $$('[data-fav]').forEach(b=>{if(b.dataset.fav===t.id){b.innerHTML=`${t.fav?I.heartFill:I.heart}<span>${t.fav?'取消收藏':'收藏'}</span>`}});
+  if(cur()===t){$('#btnFav').innerHTML=t.fav?I.heartFill:I.heart;$('#btnFav').classList.toggle('on',t.fav)}
+}
+setInterval(()=>{if(S.playing&&!S.scrubbing){S.pos+=.25;if(S.pos>=cur().dur){next(true);return}syncProgress()}},250);
+
+/* ---------- 播放页开合 ---------- */
+function openPlayer(){player.classList.add('open');player.setAttribute('aria-hidden','false')}
+function closePlayer(){player.classList.remove('open');player.setAttribute('aria-hidden','true')}
+$('#grabber').addEventListener('click',closePlayer);
+let dr=null;const dz=$('#dragZone');
+dz.addEventListener('pointerdown',e=>{if(e.target.closest('button,.progress'))return;dr={y0:e.clientY,dy:0};player.classList.add('dragging');dz.setPointerCapture(e.pointerId)});
+dz.addEventListener('pointermove',e=>{if(!dr)return;dr.dy=Math.max(0,(e.clientY-dr.y0)/SCALE);player.style.transform=`translateY(${dr.dy}px)`});
+const dend=()=>{if(!dr)return;player.classList.remove('dragging');player.style.transform='';if(dr.dy>110)closePlayer();dr=null};
+dz.addEventListener('pointerup',dend);dz.addEventListener('pointercancel',dend);
+
+/* ---------- 控制 ---------- */
+mini.addEventListener('click',e=>{if(e.target.closest('button'))return;openPlayer()});
+$('#mPlay').addEventListener('click',()=>{S.playing=!S.playing;syncMini();$('#btnPlay').innerHTML=S.playing?I.pause:I.play});
+$('#mPrev').addEventListener('click',prev);$('#mNext').addEventListener('click',()=>next(false));
+$('#btnPlay').addEventListener('click',()=>{S.playing=!S.playing;syncPlayer()});
+$('#btnPrev').addEventListener('click',prev);$('#btnNext').addEventListener('click',()=>next(false));
+$('#btnShuffle').addEventListener('click',()=>{S.shuffle=!S.shuffle;$('#btnShuffle').classList.toggle('on',S.shuffle)});
+$('#btnRepeat').addEventListener('click',()=>{S.repeat=!S.repeat;$('#btnRepeat').classList.toggle('on',S.repeat)});
+$('#btnFav').addEventListener('click',()=>toggleFav(cur()));
+const sheet=$('#sheet'), qList=$('#qList');
+function renderQueue(){
+  const q=S.queue, i=S.cur, t=TRACKS.find(x=>x.id===q[i]);
+  if(!q.length){$('#qSource').textContent='';qList.innerHTML='<div class="empty">队列为空。</div>';return}
+  $('#qSource').textContent=`${S.context} · ${q.length} 首`;
+  const head=(n,k)=>(k===undefined||k)?`<div class="group-head">${n}${k===undefined?'':` · ${k} 首`}</div>`:'';
+  qList.innerHTML=(t?head('正在播放')+songRow(t):'')+head('接下来',q.length-1-i)+q.slice(i+1).map(id=>songRow(TRACKS.find(x=>x.id===id),false,'remove')).join('')+head('已播放',i)+q.slice(0,i).map(id=>`<div class="dim">${songRow(TRACKS.find(x=>x.id===id),false,'remove')}</div>`).join('');
+  syncRows();
+}
+function jumpTo(id){const i=S.queue.indexOf(id);if(i<0)return;S.cur=i;S.pos=0;S.playing=true;markPlayed(cur());syncPlayer()}
+function removeFromQueue(id){
+  const i=S.queue.indexOf(id);if(i<0)return;S.queue.splice(i,1);
+  if(!S.queue.length){S.playing=false;S.pos=0;syncPlayer();renderQueue();return}
+  if(i<S.cur)S.cur--;else if(i===S.cur){S.cur=Math.min(S.cur,S.queue.length-1);S.pos=0;S.playing=true;markPlayed(cur())}
+  syncPlayer();
+}
+$('#btnQueue').addEventListener('click',()=>{renderQueue();sheet.classList.add('show');sheet.setAttribute('aria-hidden','false')});
+$('#sheetScrim').addEventListener('click',()=>{sheet.classList.remove('show');sheet.setAttribute('aria-hidden','true')});
+
+/* 进度拖动 */
+const prog=$('#progress');let scrub=false;
+const seek=e=>{const r=$('.track',prog).getBoundingClientRect();const k=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));S.pos=k*cur().dur;syncProgress()};
+prog.addEventListener('pointerdown',e=>{scrub=true;S.scrubbing=true;prog.classList.add('scrubbing');prog.setPointerCapture(e.pointerId);seek(e)});
+prog.addEventListener('pointermove',e=>{if(scrub)seek(e)});
+const scrubEnd=()=>{if(!scrub)return;scrub=false;S.scrubbing=false;prog.classList.remove('scrubbing')};
+prog.addEventListener('pointerup',scrubEnd);prog.addEventListener('pointercancel',scrubEnd);
+
+/* ---------- 列表：导航 / 点播 / 左滑收藏 ---------- */
+let sw=null;
+const closeRows=except=>$$('.song-row.open').forEach(r=>{if(r!==except){r.classList.remove('open');$('.song-content',r).style.transform=''}});
+document.addEventListener('click',e=>{
+  if(e.target.closest('#btnMore')){openMenu();return}
+  if(e.target.closest('#miImport')){closeMenu();openPicker();return}
+  if(e.target.closest('[data-import]')){openPicker();return}
+  if(e.target.closest('#menu'))closeMenu();
+  const nav=e.target.closest('[data-nav]');if(nav){push(nav.dataset.nav);return}
+  if(e.target.closest('.back')){pop();return}
+  const fav=e.target.closest('[data-fav]');if(fav){toggleFav(TRACKS.find(t=>t.id===fav.dataset.fav));closeRows();return}
+  const rm=e.target.closest('[data-remove]');if(rm){closeRows();removeFromQueue(rm.dataset.remove);return}
+  const c=e.target.closest('.song-content');if(!c)return;
+  if(suppressClick){suppressClick=false;return}
+  const r=c.parentElement;
+  if(r.classList.contains('open')){closeRows();return}
+  if(c.closest('.sheet-panel')){jumpTo(r.dataset.id);return}
+  const pg=c.closest('.page');if(pg)playFrom(pg._list||TRACKS,r.dataset.id,pg._title);
+});
+document.addEventListener('pointerdown',e=>{
+  const c=e.target.closest('.song-content');if(!c)return;
+  sw={el:c,x0:e.clientX,y0:e.clientY,x:0,active:false,open:c.parentElement.classList.contains('open')};c.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove',e=>{
+  if(!sw)return;const dx=(e.clientX-sw.x0)/SCALE,dy=(e.clientY-sw.y0)/SCALE;
+  if(!sw.active){if(Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy)){sw.active=true;sw.el.classList.add('dragging');closeRows(sw.el.parentElement)}else if(Math.abs(dy)>8){sw=null;return}}
+  if(sw.active){const base=sw.open?-84:0;sw.x=Math.min(0,Math.max(-84,base+dx));sw.el.style.transform=`translateX(${sw.x}px)`}
+});
+const swipeEnd=()=>{
+  if(!sw)return;
+  if(sw.active){const open=sw.x<-42;sw.el.classList.remove('dragging');sw.el.style.transform=open?'translateX(-84px)':'';sw.el.parentElement.classList.toggle('open',open);suppressClick=true;setTimeout(()=>suppressClick=false,0)}
+  sw=null;
+};
+document.addEventListener('pointerup',swipeEnd);document.addEventListener('pointercancel',swipeEnd);
+
+/* ---------- 导入：系统选择器（模拟）/ 导入队列 / 完成卡片 ---------- */
+const NEWALBUM={INR:['In Rainbows','#5B6770','IN'],ASYNC:['async','#3B3F4A','as'],LIVE:['Live Bootlegs 2001','#4A4340','01'],SB:['Singles & B-sides','#5A5F55','SB']};
+const W1=['Static','Fog','Letter','Slow','Meadow','Glass','Hollow','Aurora','Tide','Wire','Salt','Faint','Winter','Copper','Drift','Reprise','Snow','Pillar','Chorus','Motel'];
+const W2=['Lights','Fields','Theme','Room','Lines','Bloom','Wires','Departure','Garden','Motel','Parade','Echoes','Harbour','Machines','Letters','Reprise'];
+const EXT=['flac','mp3','m4a','wav'];
+let fid=0;
+const file=(name,mb,meta,fl={})=>({type:'file',id:'f'+(fid++),name,size:mb.toFixed(1)+' MB',ext:name.split('.').pop(),meta,...fl});
+const folderTracks=(artist,album,key,n)=>Array.from({length:n},(_,i)=>file(`${String(i+1).padStart(2,'0')} ${W1[i%W1.length]} ${W2[(i*5)%W2.length]}.flac`,22+(i*7)%31,{title:`${W1[i%W1.length]} ${W2[(i*5)%W2.length]}`,artist,album,akey:key,no:i+1,dur:150+((i*97)%200)}));
+const FS=[
+  {type:'folder',id:'d1',name:'Radiohead — In Rainbows',items:folderTracks('Radiohead','In Rainbows','INR',10)},
+  {type:'folder',id:'d2',name:'坂本龍一 - async',items:folderTracks('坂本龍一','async','ASYNC',14)},
+  {type:'folder',id:'d3',name:'Live Bootlegs 2001',items:folderTracks('The Smiths','Live Bootlegs 2001','LIVE',60).map((f,i)=>i%29===5?{...f,fail:true}:f)},
+  ...TRACKS.map(t=>file(`${t.artist} - ${t.title}.flac`,30+(t.dur%20),null,{dup:true})),
+  file('Oasis - Hello (1).flac',31,null,{dup:true}),file('Blur - Girls & Boys (1).mp3',12,null,{dup:true}),file('Pulp - Common People (1).m4a',14,null,{dup:true}),
+  ...Array.from({length:21},(_,i)=>{const un=i%5===4;return file(un?`Track ${String(i+1).padStart(2,'0')}.${EXT[i%4]}`:`Single - ${W1[i%20]} ${W2[(i*3)%16]}.${EXT[i%4]}`,18+(i*3)%20,un?{untagged:true}:{title:`${W1[i%20]} ${W2[(i*3)%16]}`,artist:['B-side','Suede','Pulp','Blur'][i%4],album:'Singles & B-sides',akey:'SB',dur:160+((i*31)%150)})})
+];
+const PKIDX=new Map();(function idx(items){items.forEach(x=>{PKIDX.set(x.id,x);if(x.items)idx(x.items)})})(FS);
+const picker=$('#picker'),pkScrim=$('#pkScrim'),pkList=$('#pkList'),pkCrumb=$('#pkCrumb'),pkAdd=$('#pkAdd');
+const PK={path:[],sel:new Set()};
+const pkHere=()=>PK.path.length?PK.path[PK.path.length-1].items:FS;
+const pkCount=()=>[...PK.sel].reduce((n,id)=>{const x=PKIDX.get(id);return n+(x.type==='folder'?x.items.length:1)},0);
+const FOLDER=`<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.1c.6 0 1.2.24 1.65.66l1.3 1.24c.45.42 1.05.66 1.65.66h4.3A2.5 2.5 0 0 1 21 9.06v8.44a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>`;
+const CHECK=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>`;
+const BACK=`<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15 5.3a1 1 0 0 1 0 1.4l-5.3 5.3 5.3 5.3a1 1 0 0 1-1.4 1.4l-6-6a1 1 0 0 1 0-1.4l6-6a1 1 0 0 1 1.4 0z"/></svg>`;
+function renderPicker(){
+  const top=pkList.scrollTop;
+  pkCrumb.innerHTML=PK.path.length?`<button id="pkBack">${BACK}返回</button><div class="loc">${esc(PK.path[PK.path.length-1].name)}</div><div class="sp"></div>`:`<div class="sp"></div><div class="loc">我的 iPhone</div><div class="sp"></div>`;
+  pkList.innerHTML=pkHere().map(x=>x.type==='folder'
+    ?`<div class="pk-row${PK.sel.has(x.id)?' sel':''}" data-enter="${x.id}"><div class="ic">${FOLDER}</div><div class="pk-main"><div class="pk-name">${esc(x.name)}</div><div class="pk-sub">${x.items.length} 项</div></div><div class="pk-check" data-pick="${x.id}">${CHECK}</div></div>`
+    :`<div class="pk-row${PK.sel.has(x.id)?' sel':''}" data-pick="${x.id}"><div class="ic"><div class="pk-doc">${x.ext.toUpperCase()}</div></div><div class="pk-main"><div class="pk-name">${esc(x.name)}</div><div class="pk-sub">${x.size}</div></div><div class="pk-check">${CHECK}</div></div>`).join('');
+  const n=pkCount();pkAdd.textContent=n?`添加（${n}）`:'添加';pkAdd.disabled=!n;
+  const back=$('#pkBack');if(back)back.onclick=()=>{PK.path.pop();renderPicker()};
+  pkList.scrollTop=top;
+}
+pkList.addEventListener('click',e=>{
+  const pk=e.target.closest('[data-pick]');if(pk){const id=pk.dataset.pick;PK.sel.has(id)?PK.sel.delete(id):PK.sel.add(id);renderPicker();return}
+  const en=e.target.closest('[data-enter]');if(en){PK.path.push(PKIDX.get(en.dataset.enter));renderPicker()}
+  PK.sel.has(id)?PK.sel.delete(id):PK.sel.add(id);renderPicker();
+});
+function openPicker(){
+  closeMenu();sheet.classList.remove('show');sheet.setAttribute('aria-hidden','true');
+  PK.path=[];PK.sel.clear();renderPicker();pkList.scrollTop=0;
+  picker.classList.add('show');pkScrim.classList.add('show');picker.setAttribute('aria-hidden','false');
+}
+function closePicker(){picker.classList.remove('show');pkScrim.classList.remove('show');picker.setAttribute('aria-hidden','true')}
+pkScrim.addEventListener('click',closePicker);$('#pkCancel').addEventListener('click',closePicker);
+pkAdd.addEventListener('click',()=>{
+  const files=[],seen=new Set();const walk=x=>{if(x.type==='folder')x.items.forEach(walk);else if(!seen.has(x.id)){seen.add(x.id);files.push(x)}};
+  [...PK.sel].forEach(id=>walk(PKIDX.get(id)));closePicker();startImport(files);
+});
+const IMP={queue:[],total:0,done:0,added:0,skipped:0,failed:[],timer:null};
+let seq=0;
+function addTrack(f){
+  const m=f.meta,u=m.untagged,t={id:'i'+(seq++),title:u?f.name.replace(/\.[a-z0-9]+$/i,''):m.title,artist:u?'未知歌手':m.artist,akey:u?'UNK':m.akey,album:u?'未知专辑':m.album,no:m.no||null,dur:m.dur||240,fav:false,plays:0,last:null};
+  if(!ALBUMS[t.akey])ALBUMS[t.akey]=NEWALBUM[t.akey];TRACKS.push(t);
+}
+function startImport(files){
+  IMP.queue.push(...files);IMP.total+=files.length;
+  if(!IMP.timer)IMP.timer=setInterval(importStep,60);
+  importStatus();
+}
+function importStep(){
+  const f=IMP.queue.shift();IMP.done++;
+  if(f.fail)IMP.failed.push(f.name);else if(f.dup)IMP.skipped++;else{addTrack(f);IMP.added++}
+  importStatus();refreshLibrary();
+  if(!IMP.queue.length){clearInterval(IMP.timer);IMP.timer=null;importStatus();setTimeout(showImportSummary,350)}
+}
+function importStatus(){
+  const s=$('.import-status');if(!s)return;
+  s.classList.toggle('show',!!IMP.timer);
+  $('.txt',s).textContent=`正在导入 ${IMP.done} / ${IMP.total}`;
+  $('.bar i',s).style.width=(IMP.total?IMP.done/IMP.total*100:0)+'%';
+}
+function showImportSummary(){
+  const a=$('#alert'),lines=[`已添加 <b>${IMP.added}</b> 首`,IMP.skipped?`跳过 <b>${IMP.skipped}</b> 首（与曲库重复）`:'',IMP.failed.length?`失败 <b>${IMP.failed.length}</b> 首`:''].filter(Boolean).join('<br>');
+  a.innerHTML=`<div class="body"><h3>${IMP.added?'导入完成':IMP.failed.length?'导入失败':'没有新增的歌曲'}</h3><p>${lines}</p>${IMP.failed.length?`<ul>${IMP.failed.map(n=>`<li>${esc(n)} · 无法解码</li>`).join('')}</ul>`:''}</div><button id="alertOk">好</button>`;
+  a.classList.add('show');a.setAttribute('aria-hidden','false');
+  IMP.total=IMP.done=IMP.added=IMP.skipped=0;IMP.failed=[];
+  $('#alertOk').onclick=()=>{a.classList.remove('show');a.setAttribute('aria-hidden','true')};
+}
+/* ---------- 演示数据：完整曲库 / 空曲库 ---------- */
+function setDemo(mode){
+  TRACKS=mode==='empty'?LIB.empty:LIB.full;
+  S.queue=TRACKS.map(t=>t.id);S.cur=0;S.pos=0;S.playing=false;
+  $$('.page',stack).forEach(p=>p.remove());navStack=[];showRoot();syncPlayer();
+  }
+
+/* ---------- 标签栏 ---------- */
+$('#miImport').innerHTML=`${I.import}<span>导入音乐</span>`;$('#miSettings').innerHTML=`${I.gear}<span>设置</span>`;
+const menu=$('#menu'),menuScrim=$('#menuScrim');
+const openMenu=()=>{menu.classList.add('show');menu.setAttribute('aria-hidden','false');menuScrim.classList.add('show')};
+const closeMenu=()=>{menu.classList.remove('show');menu.setAttribute('aria-hidden','true');menuScrim.classList.remove('show')};
+menuScrim.addEventListener('click',closeMenu);
+
+/* ---------- 工作台 ---------- */
+$$('[data-view]').forEach(b=>b.addEventListener('click',()=>{
+  $$('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  const proto=b.dataset.view==='proto';$('#stage').style.display=proto?'':'none';$('#prd').classList.toggle('show',!proto);
+}));
+function setAppearance(a){document.documentElement.dataset.appearance=a;$$('[data-appearance]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.appearance===a)))}
+$$('[data-appearance]').forEach(b=>b.addEventListener('click',()=>setAppearance(b.dataset.appearance)));
+setAppearance(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+
+function fit(){SCALE=Math.min(1,(innerHeight-92)/H,(innerWidth-48)/W);$('#wrap').style.transform=`scale(${SCALE})`;$('#stage').style.height=H*SCALE+'px'}
+addEventListener('resize',fit);fit();
+
+/* ---------- 启动 ---------- */
+$('#mPrev').innerHTML=I.prev;$('#mNext').innerHTML=I.next;
+$('#btnPrev').innerHTML=I.prev;$('#btnNext').innerHTML=I.next;
+$('#btnShuffle').innerHTML=I.shuffle;$('#btnRepeat').innerHTML=I.repeat;$('#btnQueue').innerHTML=I.queue;
+showRoot();syncPlayer();
+})();
+</script>
+</body>
+</html>
