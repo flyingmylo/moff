@@ -9,7 +9,10 @@ final class PlayerStore {
     private(set) var currentIndex = 0
     private(set) var isPlaying = false
     private(set) var currentTime: Double = 0
-    private(set) var duration: Double = 0   // 当前 AVPlayerItem 的时长；曲库字段第 3 步才有
+    private(set) var duration: Double = 0   // 当前 AVPlayerItem 的时长
+
+    /// 一首开始播放时回调（曲库记 playCount / lastPlayedAt）。
+    var onTrackStarted: (@MainActor (Track) -> Void)?
 
     private let player = AVPlayer()
     private var endTask: Task<Void, Never>?
@@ -97,6 +100,9 @@ final class PlayerStore {
             let seconds = (try? await item.asset.load(.duration))?.seconds ?? 0
             if item === player.currentItem { duration = seconds.isFinite ? seconds : 0 }
         }
-        if autoplay { play() }
+        if autoplay {
+            play()
+            onTrackStarted?(queue[index])
+        }
     }
 }

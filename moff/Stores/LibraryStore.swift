@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// 曲库：内存中的 [Track] 与 library.json 的读写，以及导入流程（HANDOFF §3.4 / §7 第 2 步）。
+/// 曲库：内存中的 [Track] 与 library.json 的读写、派生分组、导入流程（HANDOFF §3.4 / §7 第 2、3 步）。
 @MainActor
 @Observable
 final class LibraryStore {
@@ -11,7 +11,60 @@ final class LibraryStore {
 
     init() {
         tracks = Self.load(from: fileURL) ?? []
+        Task { await backfillMetadata() }
     }
+
+    // MARK: - 派生
+
+    var sortedTracks: [Track] { tracks.sorted { SortKey.less($0.title, $1.title) } }
+
+    /// 收藏按曲名排序（HANDOFF §3.4：Track 只存 isFavorite，不记收藏时间）。
+    var favorites: [Track] { sortedTracks.filter(\.isFavorite) }
+
+    var recentTracks: [Track] {
+        tracks.filter { $0.lastPlayedAt != nil }.sorted { $0.lastPlayedAt! > $1.lastPlayedAt! }
+    }
+
+    /// 最近播放里出现过的专辑，按最近顺序去重。
+    var recentAlbums: [Album] {
+        var seen: Set<String> = []
+        return recentTracks.compactMap { track in
+            guard !seen.contains(track.album) else { return nil }
+            seen.insert(track.album)
+            return album(named: track.album)
+        }
+    }
+
+    var albums: [Album] {
+        let groups = Dictionary(grouping: tracks, by: \.album)
+        let list = groups.map { name, ts in
+            Album(name: name, artist: ts[0].artist, tracks: ts.sorted(by: SortKey.track))
+        }
+        return list.sorted { a, b in
+            if a.name == MetadataReader.unknownAlbum { return b.name != MetadataReader.unknownAlbum }
+            if b.name == MetadataReader.unknownAlbum { return false }
+            return SortKey.less(a.name, b.name)
+        }
+    }
+
+    /// 歌手按 artist 字段分组，多歌手标签整体算一个。
+    var artists: [Artist] {
+        Dictionary(grouping: tracks, by: \.artist).map { name, ts in
+            let albums = Dictionary(grouping: ts, by: \.album)
+                .map { Album(name: $0.key, artist: name, tracks: $0.value.sorted(by: SortKey.track)) }
+                .sorted { SortKey.less($0.name, $1.name) }
+            let ordered = ts.sorted { a, b in
+                a.album != b.album ? SortKey.less(a.album, b.album) : SortKey.track(a, b)
+            }
+            return Artist(name: name, albums: albums, tracks: ordered)
+        }.sorted { SortKey.less($0.name, $1.name) }
+    }
+
+    func album(named name: String) -> Album? { albums.first { $0.name == name } }
+
+    func artist(named name: String) -> Artist? { artists.first { $0.name == name } }
+
+    // MARK: - 写入
 
     func contains(id: String) -> Bool { tracks.contains { $0.id == id } }
 
@@ -20,28 +73,21 @@ final class LibraryStore {
         save()
     }
 
-    /// 原子写入；失败只打日志（个人 App，暂无出错 UI）。
-    private func save() {
-        do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(tracks).write(to: fileURL, options: .atomic)
-        } catch {
-            print("library.json 写入失败: \(error)")
-        }
+    func toggleFavorite(_ id: String) {
+        guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
+        tracks[i].isFavorite.toggle()
+        save()
     }
 
-    nonisolated private static func load(from fileURL: URL) -> [Track]? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode([Track].self, from: data)
+    /// 开始播放即记一次（原型 markPlayed）。
+    func markPlayed(_ id: String) {
+        guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
+        tracks[i].playCount += 1
+        tracks[i].lastPlayedAt = .now
+        save()
     }
 
-    // MARK: 导入
+    // MARK: - 导入
 
     enum ImportState {
         case idle
@@ -53,7 +99,10 @@ final class LibraryStore {
         var added = 0
         var skipped = 0
         var failed: [ImportFailure] = []
-        var title: String { added > 0 ? "导入完成" : failed.isEmpty ? "没有新增的歌曲" : "导入失败" }
+        var title: String {
+            if added > 0 { return "导入完成" }
+            return failed.isEmpty ? "没有新增的歌曲" : "导入失败"
+        }
     }
 
     struct ImportFailure: Hashable {
@@ -61,48 +110,93 @@ final class LibraryStore {
         let reason: String
     }
 
-    private(set) var importState: ImportState = .idle
-    @ObservationIgnored private var importTask: Task<Void, Never>?
+    private(set) var importState = ImportState.idle
 
     var summary: ImportSummary? {
-        if case .finished(let summary) = importState { summary } else { nil }
+        if case .finished(let summary) = importState { return summary }
+        return nil
     }
 
-    /// 导入期间可继续操作 App；同一时间只跑一批。fileImporter 给的 URL 只在本次作用域内可读。
+    @ObservationIgnored private var importTask: Task<Void, Never>?
+
+    /// 选择的安全作用域 URL 只在当次有效：任务启动后立刻取访问权、在作用域内拷贝（HANDOFF §9）。
     func importFiles(from urls: [URL]) {
-        guard importTask == nil, !urls.isEmpty else { return }
+        guard importTask == nil else { return }
         importTask = Task {
-            let scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
-            defer {
-                scoped.forEach { $0.stopAccessingSecurityScopedResource() }
-                importTask = nil
-            }
-            let (candidates, unsupported) = await MusicImporter.collect(from: urls)
-            var summary = ImportSummary(failed: unsupported.map { ImportFailure(name: $0, reason: "不支持的格式") })
-            importState = .running(done: 0, total: candidates.count)
-            let music = MusicImporter.musicDirectory()
-            for candidate in candidates {
-                do {
-                    let file = try await MusicImporter.copy(candidate, into: music)
-                    if contains(id: file.hash) {
-                        try? FileManager.default.removeItem(at: file.url)
-                        summary.skipped += 1
-                    } else {
-                        add(Track(id: file.hash, path: "Music/\(file.relativePath)", title: candidate.fileName,
-                                  artist: "未知歌手", album: "未知专辑",
-                                  bytes: file.bytes, modifiedAt: file.modifiedAt))
-                        summary.added += 1
+            defer { importTask = nil }
+            for url in urls {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                let (candidates, unsupported) = await MusicImporter.collect(from: [url])
+                let total = candidates.count + unsupported.count
+                var summary = ImportSummary(failed: unsupported.map { ImportFailure(name: $0, reason: "不支持的格式") })
+                importState = .running(done: 0, total: total)
+                for (n, candidate) in candidates.enumerated() {
+                    do {
+                        let file = try await MusicImporter.copy(candidate, into: Self.musicDirectory)
+                        if contains(id: file.hash) {
+                            try? FileManager.default.removeItem(at: file.url)
+                            summary.skipped += 1
+                        } else {
+                            let meta = await MetadataReader.read(url: file.url, fileName: candidate.fileName)
+                            add(Track(id: file.hash, path: "Music/\(file.relativePath)", title: meta.title,
+                                      artist: meta.artist, album: meta.album, trackNumber: meta.trackNumber,
+                                      duration: meta.duration, artwork: meta.artwork,
+                                      bytes: file.bytes, modifiedAt: file.modifiedAt))
+                            summary.added += 1
+                        }
+                    } catch {
+                        summary.failed.append(ImportFailure(name: candidate.fileName, reason: error.localizedDescription))
                     }
-                } catch {
-                    summary.failed.append(ImportFailure(name: candidate.fileName, reason: error.localizedDescription))
+                    importState = .running(done: n + 1, total: total)
                 }
-                if case .running(let done, let total) = importState {
-                    importState = .running(done: done + 1, total: total)
-                }
+                importState = .finished(summary)
             }
-            importState = .finished(summary)
         }
     }
 
     func dismissImportSummary() { importState = .idle }
+
+    static let musicDirectory = MusicImporter.musicDirectory()
+
+    // MARK: - 元数据补读
+
+    /// 第 2 步导入的记录没读标签（duration 为 0），启动时补读一次。
+    private func backfillMetadata() async {
+        let pending = tracks.filter { $0.duration == 0 }
+        var changed = false
+        for track in pending {
+            let meta = await MetadataReader.read(url: track.url, fileName: (track.path as NSString).lastPathComponent)
+            guard let i = tracks.firstIndex(where: { $0.id == track.id }) else { continue }
+            tracks[i].title = meta.title
+            tracks[i].artist = meta.artist
+            tracks[i].album = meta.album
+            tracks[i].trackNumber = meta.trackNumber
+            tracks[i].duration = meta.duration
+            tracks[i].artwork = meta.artwork
+            changed = true
+        }
+        if changed { save() }
+    }
+
+    // MARK: - 持久化
+
+    private func save() {
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(tracks).write(to: fileURL, options: .atomic)
+        } catch {
+            print("library.json 写入失败: \(error)")
+        }
+    }
+
+    nonisolated private static func load(from url: URL) -> [Track]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode([Track].self, from: data)
+    }
 }
