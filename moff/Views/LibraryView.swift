@@ -9,6 +9,8 @@ struct LibraryView: View {
     @State private var showMenu = false
     @State private var showPlayer = false
     @State private var path: [LibraryRoute] = []
+    /// 歌曲 / 专辑页的编辑模式；编辑时隐藏迷你播放器。
+    @State private var editing = false
 
     var body: some View {
         ZStack {
@@ -42,7 +44,7 @@ struct LibraryView: View {
     // MARK: - 迷你播放器（所有页面底部；点按进播放页）
 
     @ViewBuilder private var miniPlayer: some View {
-        if player.current != nil {
+        if player.current != nil, !editing {
             MiniPlayerView()
                 .background(Palette.bg.ignoresSafeArea(edges: .bottom))
                 .onTapGesture(perform: openPlayer)
@@ -69,6 +71,7 @@ struct LibraryView: View {
             if let summary = library.summary { summaryCard(summary) }
             if showMenu { menu }
         }
+        .animation(.easeOut(duration: 0.22), value: library.summary == nil)
         // 根页面自绘页头，导航栏隐藏；标题仍要设，推入页的返回键文字取自它。
         .navigationTitle("曲库")
         .navigationBarTitleDisplayMode(.inline)
@@ -160,9 +163,9 @@ struct LibraryView: View {
 
     @ViewBuilder private func destination(_ route: LibraryRoute) -> some View {
         switch route {
-        case .songs: SongsPage(onTap: { play($0, $1, route.title) })
+        case .songs: SongsPage(onTap: { play($0, $1, route.title) }, editing: $editing)
         case .favorites: FavoritesPage(onTap: { play($0, $1, route.title) })
-        case .albums: AlbumsPage()
+        case .albums: AlbumsPage(editing: $editing)
         case .artists: ArtistsPage()
         case .album(let name): AlbumPage(name: name, onTap: { play($0, $1, route.title) })
         case .artist(let name): ArtistPage(name: name, onTap: { play($0, $1, route.title) })
@@ -228,33 +231,17 @@ struct LibraryView: View {
     // MARK: - 导入完成卡片
 
     private func summaryCard(_ summary: LibraryStore.ImportSummary) -> some View {
-        ZStack {
-            Color.black.opacity(0.32).ignoresSafeArea()
-                .onTapGesture { library.dismissImportSummary() }
-            VStack(spacing: 0) {
-                Text(summary.title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.label)
-                Text(summaryLines(summary))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.label2)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 4)
-                    .padding(.bottom, 18)
-                if !summary.failed.isEmpty { failures(summary.failed) }
-                Button("好") { library.dismissImportSummary() }
-                    .font(.system(size: 17))
-                    .foregroundStyle(Palette.accent)
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .overlay(alignment: .top) { Palette.sep.frame(height: 1) }
-            }
-            .frame(width: 280)
-            .background(Palette.menu)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-        }
+        AlertCard(title: summary.title, onScrimTap: { library.dismissImportSummary() }, message: {
+            Text(summaryLines(summary))
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.label2)
+                .multilineTextAlignment(.center)
+                .padding(.top, 2)
+                .padding(.bottom, summary.failed.isEmpty ? 16 : 8)
+            if !summary.failed.isEmpty { failures(summary.failed) }
+        }, actions: {
+            AlertButton(title: "好") { library.dismissImportSummary() }
+        })
     }
 
     private func failures(_ items: [LibraryStore.ImportFailure]) -> some View {
@@ -269,11 +256,10 @@ struct LibraryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.horizontal, 20)
         }
         .frame(height: min(84, CGFloat(items.count) * 18))
         .padding(.top, 8)
-        .padding(.top, 10)
+        .padding(.bottom, 16)
         .overlay(alignment: .top) { Palette.sep.frame(height: 1) }
     }
 

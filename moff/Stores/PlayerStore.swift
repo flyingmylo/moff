@@ -118,6 +118,20 @@ final class PlayerStore {
         }
     }
 
+    /// 曲库删歌时同步清队列：当前曲被删则同下标接着播（原来暂停就保持暂停），删空则停止。
+    func removeTracks(with ids: Set<String>) {
+        let currentID = current?.id
+        queue.removeAll { ids.contains($0.id) }
+        original.removeAll { ids.contains($0.id) }
+        if queue.isEmpty {
+            stop()
+        } else if let currentID, !ids.contains(currentID), let i = queue.firstIndex(where: { $0.id == currentID }) {
+            currentIndex = i
+        } else {
+            load(min(currentIndex, queue.count - 1), autoplay: isPlaying)
+        }
+    }
+
     /// 自动播到队尾：开了循环回第一首，否则停在最后一首开头并暂停。
     private func advance() {
         if currentIndex + 1 < queue.count {

@@ -89,6 +89,15 @@ final class LibraryStore {
         save()
     }
 
+    /// 删除：先删 Documents/Music 下的文件，再移出记录并写盘；封面缓存按内容哈希共享，不动。
+    func deleteTracks(_ ids: Set<String>) {
+        for track in tracks where ids.contains(track.id) {
+            try? FileManager.default.removeItem(at: track.url)
+        }
+        tracks.removeAll { ids.contains($0.id) }
+        save()
+    }
+
     // MARK: - 导入
 
     enum ImportState {

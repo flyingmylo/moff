@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>moff · PRD demo</title>
+<title>Moff · PRD demo</title>
 <style>
 :root{
   --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC","Noto Sans SC",sans-serif;
@@ -291,7 +291,7 @@ html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-col
 <body>
 <div class="studio">
   <div class="toolbar">
-    <div class="brand">moff<small>PRD demo · v2 原型</small></div>
+    <div class="brand">Moff<small>PRD demo · v2 原型</small></div>
     <div class="seg" role="group" aria-label="视图">
       <button data-view="proto" aria-pressed="true">原型</button>
       <button data-view="prd" aria-pressed="false">PRD</button>
@@ -393,7 +393,7 @@ html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-col
 
   <!-- ================= PRD ================= -->
   <main class="prd" id="prd">
-    <h1>moff · 产品需求文档</h1>
+    <h1>Moff · 产品需求文档</h1>
     <p class="lead">离线、本地、不登录的音乐播放器。只为一个人做。本页随原型同步更新；原型中的示例数据是虚构的，只用来验证布局（长曲名、无标签文件）。示例封面取自 iTunes Search API 的真实专辑图，仅用于原型。</p>
     <nav class="toc"><a href="#def">1 定义</a><a href="#scope">2 范围</a><a href="#decisions">3 已定决策</a><a href="#visual">4 视觉规范</a><a href="#pages">5 页面清单</a><a href="#model">6 数据模型</a><a href="#plan">7 实施顺序</a><a href="#open">8 已采纳的取舍</a></nav>
 
@@ -428,7 +428,7 @@ html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-col
 
     <h2 id="decisions">3. 已定决策</h2>
     <table>
-      <tr><th>命名</th><td>工程名 <code>moff</code>，Bundle ID <code>com.mylo.moff</code>。定了不改：改了就是另一个 App，数据不跟随。</td></tr>
+      <tr><th>命名</th><td>工程名 <code>moff</code>，Bundle ID <code>com.mylo.moff</code>，显示名 Moff（主屏幕 / 设置）。定了不改：改了就是另一个 App，数据不跟随。</td></tr>
       <tr><th>导入</th><td>只用 App 内「文件」选择器（<code>.fileImporter</code>，可选文件或文件夹），拷入沙盒 <code>Documents/Music/</code>。不做直拖通道。</td></tr>
       <tr><th>配色</th><td>明暗跟随系统，自定义色表：深底 <code>#141618</code> / 文字 <code>#E6E4DF</code> / 次级文字 <code>#8B929B</code>；浅底 <code>#F2F2F2</code>（派生）/ 文字 <code>#1C1C1E</code> / 次级文字 <code>#60666E</code>；分割线与非激活图标用 <code>#6B7280</code>（半透明）。accent 只有一个：苔绿 <code>#76A67E</code> / <code>#3F7A4E</code>（深 / 浅，对底对比 6.5 : 1 / 4.6 : 1）；accent 面积 ≤10%。不用灰褐，不用蓝紫渐变。</td></tr>
       <tr><th>意象</th><td>荒原 / 界石。孤寂、空旷的抽象氛围，靠留白与克制的层级表达，不靠地貌或装饰。</td></tr>
@@ -469,7 +469,7 @@ html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-col
     <table>
       <tr><th>曲库</th><td><b>v1</b> · 右上角：搜索、更多（导入音乐 / 设置）；大标题 + 统计；「最近播放」区块（标题可点进曲目列表；下方封面架 4 张是最近播放的专辑，按专辑去重，点开进专辑页）；入口行：专辑 / 歌曲 / 收藏 / 歌手；底部迷你播放器。曲库为空时显示导入引导。</td></tr>
       <tr><th>导入音乐</th><td><b>v1</b> · 入口：「…」菜单 → 导入音乐；曲库为空时页面中央「还没有音乐」+「从「文件」导入」。流程：系统「文件」选择器（多选文件或文件夹）→ 回曲库，大标题下一行「正在导入 n / m」+ 细进度线，不挡操作，每首入库即出现在列表 → 完成卡片：已添加 / 跳过（与曲库重复）/ 失败（列原因）。规则：按内容哈希去重；文件夹保留层级拷入沙盒；无标签回退文件名。原型：模拟系统选择器（系统样式），128 首，约 8 秒导完。</td></tr>
-      <tr><th>设置</th><td><b>v2</b> · 推入页：关于 moff（版本、签名 7 天到期提示）、清理缺失文件记录。外观跟随系统，不提供开关。</td></tr>
+      <tr><th>设置</th><td><b>v2</b> · 推入页：关于 Moff（版本、签名 7 天到期提示）、清理缺失文件记录。外观跟随系统，不提供开关。</td></tr>
       <tr><th>歌曲</th><td><b>v1</b> · 按曲名排序；行 = 44px 封面 + 曲名（衬线）+ 歌手 · 专辑 + 时长；点即播；左滑收藏；正在播放的曲名标 accent。</td></tr>
       <tr><th>专辑</th><td><b>v1</b> · 3 列封面网格（专辑名 + 歌手）→ 专辑详情：封面、专辑名、歌手、按序号的曲目。</td></tr>
       <tr><th>歌手</th><td><b>v1</b> · 歌手列表（n 张专辑 · m 首）→ 歌手详情：专辑 + 全部歌曲。</td></tr>
@@ -668,7 +668,7 @@ function artistPage(n){
   const p=page(n,body,`${keys.length} 张专辑 · ${ts.length} 首`);p._list=ts;p._title=n;return p;
 }
 const PLACEHOLDERS={
-  settings:['设置','v2',['关于 moff：版本、签名 7 天到期提示','清理缺失文件记录','外观跟随系统，不提供开关']],
+  settings:['设置','v2',['关于 Moff：版本、签名 7 天到期提示','清理缺失文件记录','外观跟随系统，不提供开关']],
   search:['搜索','v2',['搜索框置顶，实时过滤','结果分三组：歌曲 / 专辑 / 歌手','匹配标题、歌手、专辑；无结果空状态']],
 };
 function placeholderPage(k,root=false){

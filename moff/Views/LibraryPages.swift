@@ -129,10 +129,15 @@ struct Shelf: View {
 struct AlbumCell: View {
     let album: Album
     var width: CGFloat?
+    /// 非空 = 编辑模式，封面左上角显示选择圈。
+    var selected: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ArtworkView(artwork: album.artwork, fallback: album.name)
+                .overlay(alignment: .topLeading) {
+                    if let selected { SelectionCircle(selected: selected).padding(6) }
+                }
             Text(album.name).font(.system(size: 13, design: .serif)).lineLimit(2).padding(.top, 8)
             Text(album.artist).font(.system(size: 12)).foregroundStyle(Palette.label2).lineLimit(1).padding(.top, 2)
         }
@@ -210,16 +215,108 @@ struct DetailHeader: View {
     }
 }
 
-// MARK: - 页面
+// MARK: - 编辑模式
 
-struct SongsPage: View {
-    var onTap: (Int, [Track]) -> Void
-    @Environment(LibraryStore.self) private var library
+/// 选择圈：24pt，accent 描边；选中 = accent 实心 + 底色对勾。
+struct SelectionCircle: View {
+    let selected: Bool
 
     var body: some View {
-        PageScaffold(title: "歌曲", header: { PageMeta(text: Format.total(library.sortedTracks)) }) {
-            SongList(tracks: library.sortedTracks, onTap: onTap)
+        ZStack {
+            Circle().strokeBorder(Palette.accent, lineWidth: 1.5)
+            if selected {
+                Circle().fill(Palette.accent)
+                IconView(icon: .check, size: 14).foregroundStyle(Palette.bg)
+            }
         }
+        .frame(width: 24, height: 24)
+    }
+}
+
+/// 编辑模式底部删除条：红色文字按钮，disabled 时变淡。
+struct DeleteBar: View {
+    let label: String
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .overlay(alignment: .top) { Palette.sep.frame(height: 0.5) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .background(Palette.bg.ignoresSafeArea(edges: .bottom))
+    }
+}
+
+// MARK: - 页面
+
+/// 歌曲页：全库按曲名；编辑模式多选删除。
+struct SongsPage: View {
+    var onTap: (Int, [Track]) -> Void
+    @Binding var editing: Bool
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayerStore.self) private var player
+    @State private var selection: Set<String> = []
+    @State private var showConfirm = false
+
+    private var allSelected: Bool { !selection.isEmpty && selection.count == library.sortedTracks.count }
+
+    var body: some View {
+        PageScaffold(title: "歌曲", editing: editing, header: { PageMeta(text: Format.total(library.sortedTracks)) }) {
+            SongList(tracks: library.sortedTracks, onTap: onTap, selection: editing ? $selection : nil)
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if editing {
+                    Button(allSelected ? "取消全选" : "全选") {
+                        selection = allSelected ? [] : Set(library.sortedTracks.map(\.id))
+                    }
+                    .disabled(showConfirm)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if !library.sortedTracks.isEmpty {
+                    Button(editing ? "取消" : "编辑") {
+                        selection = []
+                        showConfirm = false
+                        editing.toggle()
+                    }
+                    .disabled(showConfirm)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if editing { DeleteBar(label: "删除（\(selection.count) 首）", enabled: !selection.isEmpty) { showConfirm = true } }
+        }
+        .overlay {
+            if showConfirm {
+                AlertCard(title: "删除 \(selection.count) 首？", onScrimTap: { showConfirm = false }, message: {
+                    AlertMessage(text: "文件将从 Moff 中移除。")
+                }, actions: {
+                    AlertButton(title: "删除", role: .destructive, action: deleteSelection)
+                    AlertButton(title: "取消") { showConfirm = false }
+                })
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: showConfirm)
+        .animation(.easeOut(duration: 0.22), value: editing)
+        .onDisappear { editing = false }
+    }
+
+    private func deleteSelection() {
+        showConfirm = false
+        player.removeTracks(with: selection)
+        library.deleteTracks(selection)
+        selection = []
+        editing = false
     }
 }
 
@@ -270,20 +367,84 @@ func itemList(_ rows: [(title: String, sub: String, route: LibraryRoute)]) -> so
 }
 
 struct AlbumsPage: View {
+    @Binding var editing: Bool
     @Environment(LibraryStore.self) private var library
+    @Environment(PlayerStore.self) private var player
+    @State private var selection: Set<String> = []   // 专辑 id = 专辑名
+    @State private var showConfirm = false
+
+    private var selectedTrackIDs: Set<String> {
+        Set(library.albums.filter { selection.contains($0.id) }.flatMap(\.tracks).map(\.id))
+    }
+
+    private var allSelected: Bool { !selection.isEmpty && selection.count == library.albums.count }
 
     var body: some View {
-        PageScaffold(title: "专辑", header: { PageMeta(text: "\(library.albums.count) 张") }) {
+        let trackIDs = selectedTrackIDs
+        PageScaffold(title: "专辑", editing: editing, header: { PageMeta(text: "\(library.albums.count) 张") }) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), alignment: .leading, spacing: 20) {
                 ForEach(library.albums) { album in
-                    NavigationLink(value: LibraryRoute.album(album.name)) { AlbumCell(album: album) }
+                    if editing {
+                        Button { toggle(album.id) } label: {
+                            AlbumCell(album: album, selected: selection.contains(album.id)).contentShape(Rectangle())
+                        }
                         .buttonStyle(.plain)
+                    } else {
+                        NavigationLink(value: LibraryRoute.album(album.name)) { AlbumCell(album: album) }
+                            .buttonStyle(.plain)
+                    }
                 }
             }
             .padding(.horizontal, 20)
             .padding(.top, 2)
             .padding(.bottom, 24)
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if editing {
+                    Button(allSelected ? "取消全选" : "全选") {
+                        selection = allSelected ? [] : Set(library.albums.map(\.id))
+                    }
+                    .disabled(showConfirm)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if !library.albums.isEmpty {
+                    Button(editing ? "取消" : "编辑") {
+                        selection = []
+                        showConfirm = false
+                        editing.toggle()
+                    }
+                    .disabled(showConfirm)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if editing { DeleteBar(label: "删除（\(selection.count) 张）", enabled: !selection.isEmpty) { showConfirm = true } }
+        }
+        .overlay {
+            if showConfirm {
+                AlertCard(title: "删除 \(selection.count) 张专辑（\(trackIDs.count) 首）？", onScrimTap: { showConfirm = false }, message: {
+                    AlertMessage(text: "文件将从 Moff 中移除。")
+                }, actions: {
+                    AlertButton(title: "删除", role: .destructive) {
+                        showConfirm = false
+                        player.removeTracks(with: trackIDs)
+                        library.deleteTracks(trackIDs)
+                        selection = []
+                        editing = false
+                    }
+                    AlertButton(title: "取消") { showConfirm = false }
+                })
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: showConfirm)
+        .animation(.easeOut(duration: 0.22), value: editing)
+        .onDisappear { editing = false }
+    }
+
+    private func toggle(_ id: String) {
+        if !selection.insert(id).inserted { selection.remove(id) }
     }
 }
 

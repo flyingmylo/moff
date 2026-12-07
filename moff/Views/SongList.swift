@@ -13,6 +13,8 @@ struct SongList: View {
     var onTap: (Int, [Track]) -> Void = { _, _ in }
     /// 非空时左滑动作为「移除」，回调本列表下标。
     var onRemove: ((Int) -> Void)?
+    /// 非空 = 编辑模式：行首选择圈，点行勾选而不播放，左滑禁用。
+    var selection: Binding<Set<String>>?
 
     @Environment(PlayerStore.self) private var player
     @Environment(LibraryStore.self) private var library
@@ -25,6 +27,7 @@ struct SongList: View {
                         isPlaying: player.current?.id == track.id,
                         isOpen: openedID == track.id,
                         action: onRemove == nil ? .favorite : .remove,
+                        selection: selection,
                         onOpen: { openedID = track.id },
                         onClose: { if openedID == track.id { openedID = nil } },
                         onAction: {
@@ -35,6 +38,7 @@ struct SongList: View {
         }
         .padding(.top, topPadding)
         .padding(.bottom, bottomPadding)
+        .onChange(of: selection == nil) { _, _ in openedID = nil }   // 进出编辑模式时收起已左滑的行
     }
 }
 
@@ -53,6 +57,7 @@ struct SongRow: View {
     var isOpen = false
     var action: SwipeAction = .favorite
     var dimmed = false
+    var selection: Binding<Set<String>>? = nil
     let onOpen: () -> Void
     let onClose: () -> Void
     let onAction: () -> Void
@@ -62,7 +67,19 @@ struct SongRow: View {
     private let snap = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.25)
 
     /// 行本身是一个横向 ScrollView：竖向拖动交给外层列表滚动，横向拖动露出右侧 84 宽动作区。
+    /// 编辑模式不用横向 ScrollView，直接放内容（选择圈 + 点按勾选）。
     var body: some View {
+        Group {
+            if selection != nil {
+                content
+            } else {
+                swipeable
+            }
+        }
+        .opacity(dimmed ? 0.5 : 1)
+    }
+
+    private var swipeable: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 content.containerRelativeFrame(.horizontal)
@@ -77,14 +94,15 @@ struct SongRow: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x > 42 } action: { _, open in
             if open { onOpen() } else { onClose() }
         }
-        .onChange(of: isOpen) { _, open in
+        .onChange(of: isOpen) {
+            _, open in
             if !open, (position.point?.x ?? 0) > 0 { withAnimation(snap) { position.scrollTo(x: 0) } }
         }
-        .opacity(dimmed ? 0.5 : 1)
     }
 
     private var content: some View {
         HStack(spacing: 12) {
+            if let selection { SelectionCircle(selected: selection.wrappedValue.contains(track.id)) }
             if thumb {
                 ArtworkView(artwork: track.artwork, fallback: track.album).frame(width: 44, height: 44)
             }
@@ -112,7 +130,10 @@ struct SongRow: View {
             if separator { Palette.sep.frame(height: 0.5).padding(.leading, 20) }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if isOpen { close() } else { onTap() } }
+        .onTapGesture {
+            guard let selection else { if isOpen { close() } else { onTap() }; return }
+            if !selection.wrappedValue.insert(track.id).inserted { selection.wrappedValue.remove(track.id) }
+        }
     }
 
     private var actionButton: some View {

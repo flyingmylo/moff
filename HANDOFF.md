@@ -1,4 +1,4 @@
-# moff · 交接文档
+# Moff · 交接文档
 
 > 写于 2026-12-07，供新会话接手。本文档是上一会话（需求澄清 → 技术方案 → 设计原型 → 工程创建）的完整结论记录。
 > 2026-12-07 23:15 更新：§7 六步已全部完成并在真机验收，§0 / §6 / §7 / §8 / §11 / §12 按现状重写。
@@ -36,7 +36,7 @@
 - 分发：仅自用，免费 Apple ID 自签（用户已知并接受：**每 7 天过期需连 Mac 重装，数据不丢；每设备最多 3 个自签 App；每 7 天最多注册 10 个 App ID**）。
 
 ### 3.2 命名
-- 工程名 / Product Name：`moff`；Bundle ID：`com.mylo.moff`（曾考虑 com.moff.moff，最终定此）。**定了别改**：改 Bundle ID 等于另一个 App，数据不跟随。
+- 工程名 / Product Name：`moff`；Bundle ID：`com.mylo.moff`（曾考虑 com.moff.moff，最终定此）；显示名（`INFOPLIST_KEY_CFBundleDisplayName`）：`Moff`——2026-12-08 用户定：iOS 主屏幕与设置里显示 Moff，App 内文案与文档统一写 Moff，工程名 / Bundle ID 不动。**定了别改**：改 Bundle ID 等于另一个 App，数据不跟随。
 
 ### 3.3 技术选型
 - 原生 **Swift + SwiftUI**，零第三方依赖，仅真机开发。
@@ -63,11 +63,13 @@
 - 页面与交互：
   - **无标签栏**。曲库是唯一根页面：右上角 44px 放大镜（推入搜索页）+ 「…」菜单（导入音乐 / 设置）；内容自上而下 = 大标题「曲库」+ 统计「n 首 · 时长」→「最近播放」区块（标题整行可点进最近播放列表，不带计数；下方封面架 112px 格，点封面进专辑；无记录时整块隐藏）→ 入口行顺序 **专辑 n 张 → 歌曲 n 首 → 收藏 n 首 → 歌手 n 位**（2026-12-07 用户定：标题置顶、入口行统一带单位，与原型顺序不同）。
   - 列表页：衬线大标题 + 统计，滚走后收成内联标题（SF Pro）；返回按钮标签 = 上一页标题；点行即播，**以当时所在列表为播放队列**；左滑露出 84px「收藏/取消收藏」；正在播放曲名标 accent。最近播放页按 今天 / 昨天 / 本周 / 更早 分组。
+  - 删除（2026-12-08 补，原规格缺口）：歌曲页与专辑页右上「编辑」进入编辑模式——行首选择圈（专辑为封面左上角）、左上「全选 / 取消全选」、左滑禁用、点行勾选不播放、迷你播放器隐藏、底部红色「删除（n 首 / n 张）」→ 居中确认卡（红色「删除」/「取消」）。删除 = 删 `Documents/Music` 文件 + 曲库记录 + 队列中对应项，封面缓存不动；正在播放的被删则同下标接续（原暂停保持暂停），删空则停止。删除条与确认卡的破坏性按钮用系统红，色表不加红。
+  - 提示卡（导入完成 / 删除确认共用 `Views/AlertCard.swift`）：居中、液态玻璃（`glassEffect`）、270 宽、圆角 22、17 半粗标题、15 次级说明、胶囊按钮（44 高、tertiarySystemFill 底）；遮罩 25% 黑；出现 / 消失 0.22s 淡入 + 0.94 放大（删除确认 0.18s）。
   - 详情页（歌手/专辑）：衬线大标题（可两行）+ 统计；专辑页 = 大封面 + 专辑名 + 歌手 + 「歌曲」列表（按序号排序，有缩略图）；歌手页 = 「专辑」横排小封面 + 「歌曲」纯文字列表。
   - 迷你播放器：底部 94px（含 34px 安全区），40px 小封面 + 衬线曲名 + 歌手 + 上一首/播放暂停/下一首，顶边 1pt accent 进度线；点其余区域进入播放页；无当前曲时隐藏。
   - 播放页：全屏覆盖，顶部收起柄 + "正在播放 · 来源"，**下滑 >110px 收起**；封面宽 84% 居中（原型坐标：封面 y 129–499，曲名 525–581，进度 711–763，主控制 781–845，次级 869–905，屏高 956）；曲名衬线 22/28 两行省略，紧贴封面；歌手 · 专辑 15 次级灰；细进度线 2px，拖动时才显示圆点，左右时间；主控制一行 ⏮ ⏯ ⏭ 线性图标；次级一行 随机 / 循环 / 队列 / 收藏（开启或已收藏标 accent）。
   - 队列面板：底部弹层，最高 76%；「正在播放 / 接下来 · n 首 / 已播放 · n 首（淡显）」三段；行可左滑「移除」（只动队列不动曲库；移除当前曲则切下一首）；点行切歌；随机开启时按随机顺序显示；拖动排序不做。
-  - 设置页（后续阶段）：关于 moff / 版本 / 签名 7 天到期提示 / 清理缺失文件记录。搜索页也是后续阶段（PRD 标 v2 = 后续阶段，不是不做）。
+  - 设置页（后续阶段）：关于 Moff / 版本 / 签名 7 天到期提示 / 清理缺失文件记录。搜索页也是后续阶段（PRD 标 v2 = 后续阶段，不是不做）。
   - 导入流程：入口 = 「…」→ 导入音乐，或空曲库页中央「还没有音乐」+「从「文件」导入」+ 小字「支持 MP3 / M4A / WAV / FLAC」→ 系统选择器（多选，选文件夹 = 整个）→ 回曲库，大标题下一行「正在导入 23 / 128」+ accent 细进度线，期间可操作，每首入库即出现 → 完成弹小卡片「导入完成：已添加 n / 跳过 n（重复）/ 失败 n（列原因）」。
   - 不做：自创手势、长按快进、摇一摇、可视化、封面取色/模糊背景。
 - 原型里的示例曲库（20 首虚构数据）与 17 张封面（`demo/covers/`，来自 iTunes Search API，480px JPEG，约 1.1 MB）仅供演示，不属于 App 资源。
@@ -119,7 +121,7 @@
 - 远程 `origin` = `git@github.com:flyingmylo/moff.git`，**走 SSH**（HTTPS 无凭据、`gh` 未登录）。远程停在 `8a81a2e`（第 2 步末），之后 14 个提交未推送。仓库含 `demo/covers` 17 张商业封面。
 - 工程配置：Bundle ID `com.mylo.moff`；`DEVELOPMENT_TEAM 2VJCCM4CK5`（Personal Team，签名 7 天过期）；部署目标 iOS 27.0；平台 `iphoneos iphonesimulator`；iPhone only；根目录 `Info.plist` 只含 `UIBackgroundModes = [audio]`，其余键由 `GENERATE_INFOPLIST_FILE` 生成。Xcode 弹「Inherit Development Team from Project Settings」推荐项可忽略。
 - 设备：真机 iPhone 17 Pro Max「Mylos iPhone」（UDID `00008150-000E213C14F3C01C`，iOS 27.0，开发者模式与信任已做完）；模拟器 iPhone 18 Pro Max（iOS 27.2）已装运行时。模拟器「文件 → 我的 iPhone」目录 = `~/Library/Developer/CoreSimulator/Devices/C70F38EE-7985-4FBA-9DEC-AB3B7B489AA8/data/Containers/Shared/AppGroup/606BCB67-606F-4806-B4D0-FF01D4C6C4AA/File Provider Storage/`，用 `cp -c` 推入 FLAC 测试文件（A/B 两张专辑）不占空间。
-- 源码 19 个文件约 2300 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、随机 / 循环）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
+- 源码 20 个文件约 2500 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、随机 / 循环）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
 - 构建验证（两个目的地都要跑，模拟器目的地曾先暴露编译错误）：
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' CODE_SIGNING_ALLOWED=NO`
@@ -139,7 +141,7 @@
 
 ## 8. 下一步（按优先级）
 
-1. **推送**：`git push origin main`（14 个提交未推送；用户要求时再推）。
+1. **推送**：删除功能提交后推送（用户要求时）。
 2. **首次播放卡顿**：真机 Product → Profile → Animation Hitches 录一次首次点歌，看 hitch 帧主线程调用栈；候选预热：启动时空 item `preroll`、启动时空发布一次锁屏信息。定位前不做盲改。
 3. 可选（用户提出再做）：设置页（关于 / 版本 / 签名 7 天到期提示 / 清理缺失文件记录）；队列面板下拉收起；C 方案（暴露 App 的 Documents 给「文件」+ 启动扫描，不拷贝，foobar2000 主路径；纯增量约半天）；中文衬线字体。
 4. 自用期改动仍遵守：最小实现、小步提交、先确认再写。给用户的解释可用前端类比（`body` ≈ 纯 render，`@State` ≈ useState，`@Observable` + `.environment()` ≈ store/Context，`.task {}` ≈ useEffect，`Identifiable` ≈ key，`protocol` ≈ interface）。
@@ -177,5 +179,5 @@
 
 ## 12. 开放目标
 
-- 原始目标已达成：moff 六步全部完成，装在用户 iPhone 上自用（2026-12-07）。
+- 原始目标已达成：Moff 六步全部完成，装在用户 iPhone 上自用（2026-12-07）。
 - 剩余：推送远程、定位首次播放卡顿、§8 第 3 条可选项。

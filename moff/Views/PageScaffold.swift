@@ -5,6 +5,8 @@ import SwiftUI
 struct PageScaffold<Header: View, Content: View>: View {
     let title: String
     var largeTitle = true
+    /// 编辑模式：迷你播放器隐藏，底部不再让位。
+    var editing = false
     @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> Content
 
@@ -22,7 +24,7 @@ struct PageScaffold<Header: View, Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         // 盖在栈底的迷你播放器不在安全区里，列表底部自己让出它的位置。
-        .contentMargins(.bottom, player.current == nil ? 0 : MiniPlayerView.height, for: .scrollContent)
+        .contentMargins(.bottom, player.current == nil || editing ? 0 : MiniPlayerView.height, for: .scrollContent)
         .background(Palette.bg)
         .navigationTitle(largeTitle ? title : "")
         .navigationBarTitleDisplayMode(largeTitle ? .large : .inline)
