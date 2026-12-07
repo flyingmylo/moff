@@ -21,17 +21,4 @@ nonisolated struct Track: Codable, Identifiable, Sendable {
     var artworkURL: URL? {
         artwork.map { URL.applicationSupportDirectory.appending(path: "Artwork").appending(path: $0) }
     }
-
-    /// 内置歌曲：只在第 2 步导入跑通前使用。
-    static let builtIn: [Track] = [
-        Track(id: "builtin-42", path: "Music/Coldplay - 42.mp3", title: "42", artist: "Coldplay",
-              album: "Viva La Vida or Death and All His Friends", duration: 237.4,
-              bytes: 9_603_415, modifiedAt: .now),
-        Track(id: "builtin-yellow", path: "Music/Coldplay - Yellow.mp3", title: "Yellow",
-              artist: "Coldplay", album: "Yellow", duration: 266.8,
-              bytes: 4_311_191, modifiedAt: .now),
-        Track(id: "builtin-aobtd", path: "Music/Queen - Another One Bites the Dust.mp3",
-              title: "Another One Bites the Dust", artist: "Queen", album: "Absolute Greatest",
-              duration: 215.3, bytes: 3_974_148, modifiedAt: .now),
-    ]
 }

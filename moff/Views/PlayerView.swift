@@ -4,10 +4,12 @@ import UIKit
 /// 播放页（HANDOFF §3.5 / 原型 .player）。数值按原型 CSS 换算。
 struct PlayerView: View {
     @Environment(PlayerStore.self) private var player
+    @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?   // 拖动中的进度 0...1
     @State private var artwork: UIImage?
+    @State private var dragY: CGFloat = 0 // 下滑收起的位移
 
-    private var duration: Double { player.current?.duration ?? 0 }
+    private var duration: Double { player.duration }
     private var shown: Double { scrub.map { $0 * duration } ?? player.currentTime }
 
     var body: some View {
@@ -29,9 +31,30 @@ struct PlayerView: View {
             }
             .ignoresSafeArea(edges: .bottom)
         }
+        .offset(y: dragY)
+        .gesture(dismissDrag)
         .task(id: player.current?.id) {
             artwork = player.current?.artworkURL.flatMap { UIImage(contentsOfFile: $0.path) }
         }
+    }
+
+    // MARK: 下滑超过 110 收起，否则回弹（原型 .player 的拖动逻辑）
+
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { dragY = max(0, $0.translation.height) }
+            .onEnded { value in
+                let spring = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34)
+                if value.translation.height > 110 {
+                    withAnimation(spring) { dragY = 1000 }
+                    Task {
+                        try? await Task.sleep(for: .seconds(0.34))
+                        dismiss()
+                    }
+                } else {
+                    withAnimation(spring) { dragY = 0 }
+                }
+            }
     }
 
     // MARK: 顶部：收起柄 + 来源（46 高）

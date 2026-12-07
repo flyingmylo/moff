@@ -10,6 +10,9 @@ nonisolated enum Palette {
     static let mute = dynamic(0x6B7280, 0x6B7280)
     static let fill = dynamic(0x6B7280, 0x6B7280, alphaDark: 0.3, alphaLight: 0.18)
     static let accent = dynamic(0x76A67E, 0x3F7A4E)
+    static let menu = dynamic(0x2A2B2E, 0xFFFFFF)
+    static let sep = dynamic(0x6B7280, 0x6B7280, alphaDark: 0.55, alphaLight: 0.32)
+    static let edge = dynamic(0x2E2E31, 0xD0D0D6)
 
     private static func dynamic(
         _ dark: UInt32, _ light: UInt32,

@@ -5,20 +5,18 @@ import Observation
 @MainActor
 @Observable
 final class PlayerStore {
-    private(set) var queue: [Track]
-    private(set) var currentIndex: Int
+    private(set) var queue: [Track] = []
+    private(set) var currentIndex = 0
     private(set) var isPlaying = false
     private(set) var currentTime: Double = 0
+    private(set) var duration: Double = 0   // 当前 AVPlayerItem 的时长；曲库字段第 3 步才有
 
     private let player = AVPlayer()
     private var endTask: Task<Void, Never>?
 
     var current: Track? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
 
-    init(queue: [Track]) {
-        self.queue = queue
-        self.currentIndex = 0
-
+    init() {
         // 里程碑 1 先让真机出声（不受静音键影响）。会话、中断、锁屏在第 5 步统一处理。
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -37,7 +35,6 @@ final class PlayerStore {
                 self.advance()
             }
         }
-        load(currentIndex, autoplay: false)
     }
 
     func toggle() { isPlaying ? pause() : play() }
@@ -52,13 +49,22 @@ final class PlayerStore {
         isPlaying = false
     }
 
+    /// 以所在列表为队列，从 index 开始播放（列表点即播）。
+    func setQueue(_ tracks: [Track], startAt index: Int) {
+        guard tracks.indices.contains(index) else { return }
+        queue = tracks
+        load(index, autoplay: true)
+    }
+
     /// 手动下一首：到队尾回第一首，并开始播放。
     func next() {
+        guard !queue.isEmpty else { return }
         load((currentIndex + 1) % queue.count, autoplay: true)
     }
 
     /// 进度超过 3 秒回到开头，否则上一首（队首回队尾）。
     func previous() {
+        guard !queue.isEmpty else { return }
         if currentTime > 3 {
             seek(to: 0)
             return
@@ -84,7 +90,13 @@ final class PlayerStore {
     private func load(_ index: Int, autoplay: Bool) {
         currentIndex = index
         currentTime = 0
-        player.replaceCurrentItem(with: AVPlayerItem(url: queue[index].url))
+        duration = 0
+        let item = AVPlayerItem(url: queue[index].url)
+        player.replaceCurrentItem(with: item)
+        Task {
+            let seconds = (try? await item.asset.load(.duration))?.seconds ?? 0
+            if item === player.currentItem { duration = seconds.isFinite ? seconds : 0 }
+        }
         if autoplay { play() }
     }
 }
