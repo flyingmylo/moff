@@ -25,8 +25,8 @@ struct LibraryView: View {
             root
                 .navigationDestination(for: LibraryRoute.self) { route in destination(route) }
         }
-        // 挂在栈上而不是根页面上，推入的页面才会同样让出底部。
-        .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
+        // 盖在栈底（推入页同样可见）。栈级 safeAreaInset 不会传到推入页的滚动内容，所以各页面自己留出底部边距。
+        .overlay(alignment: .bottom) { miniPlayer }
         .tint(Palette.accent)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder] + MusicImporter.supported,
                       allowsMultipleSelection: true) { result in
@@ -65,6 +65,7 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .ignoresSafeArea(edges: .top)
+            .contentMargins(.bottom, player.current == nil ? 0 : MiniPlayerView.height, for: .scrollContent)
             if let summary = library.summary { summaryCard(summary) }
             if showMenu { menu }
         }

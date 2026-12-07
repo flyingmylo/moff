@@ -10,6 +10,7 @@ struct PageScaffold<Header: View, Content: View>: View {
 
     @State private var headerHeight: CGFloat = 0
     @State private var scrolled = false
+    @Environment(PlayerStore.self) private var player
 
     var body: some View {
         ScrollView {
@@ -20,6 +21,8 @@ struct PageScaffold<Header: View, Content: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // 盖在栈底的迷你播放器不在安全区里，列表底部自己让出它的位置。
+        .contentMargins(.bottom, player.current == nil ? 0 : MiniPlayerView.height, for: .scrollContent)
         .background(Palette.bg)
         .navigationTitle(largeTitle ? title : "")
         .navigationBarTitleDisplayMode(largeTitle ? .large : .inline)

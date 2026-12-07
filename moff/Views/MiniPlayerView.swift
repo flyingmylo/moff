@@ -3,6 +3,8 @@ import SwiftUI
 /// 迷你播放器（原型 .mini）：40 封面 + 曲名（衬线 15）/ 歌手（12）+ 上一首 / 播放暂停 / 下一首；顶边 1pt 分割线上叠 accent 进度线。
 /// 内容高 60，底部安全区由系统让出、背景延伸到屏底（原型 94 = 60 + 34）。无当前曲时由调用方隐藏。
 struct MiniPlayerView: View {
+    /// 整条高度；各页面的滚动内容底部要留出这个距离。
+    static let height: CGFloat = 60
     @Environment(PlayerStore.self) private var player
 
     var body: some View {
@@ -43,7 +45,7 @@ struct MiniPlayerView: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
-        .frame(height: 60)
+        .frame(height: Self.height)
         .background(Palette.bg)
         .overlay(alignment: .top) { Palette.sep.frame(height: 1) }
         .overlay(alignment: .top) { progressLine }
