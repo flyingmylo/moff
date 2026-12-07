@@ -386,11 +386,11 @@ struct AlbumsPage: View {
                 ForEach(library.albums) { album in
                     if editing {
                         Button { toggle(album.id) } label: {
-                            AlbumCell(album: album, selected: selection.contains(album.id)).contentShape(Rectangle())
+                            AlbumCell(album: album, selected: selection.contains(album.id)).frame(maxHeight: .infinity, alignment: .top).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     } else {
-                        NavigationLink(value: LibraryRoute.album(album.name)) { AlbumCell(album: album) }
+                        NavigationLink(value: LibraryRoute.album(album.name)) { AlbumCell(album: album).frame(maxHeight: .infinity, alignment: .top) }
                             .buttonStyle(.plain)
                     }
                 }
