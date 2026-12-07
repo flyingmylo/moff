@@ -57,9 +57,9 @@ struct LibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     rootBar
-                    recentSection
                     LargeTitle(title: "曲库", meta: library.tracks.isEmpty ? "" : Format.total(library.tracks))
                     importStatus
+                    recentSection
                     if library.tracks.isEmpty { emptyState } else { entryRows }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -95,7 +95,7 @@ struct LibraryView: View {
     @ViewBuilder private var recentSection: some View {
         let recent = library.recentAlbums
         if !recent.isEmpty {
-            SectionHead(title: "最近播放", value: "\(library.recentTracks.count) 首") { path.append(.recent) }
+            SectionHead(title: "最近播放") { path.append(.recent) }
             Shelf(albums: recent)
         }
     }
@@ -103,10 +103,10 @@ struct LibraryView: View {
     private var entryRows: some View {
         let albums = library.albums, artists = library.artists, favorites = library.favorites
         let entries: [(String, String, LibraryRoute)] = [
-            ("专辑", "\(albums.count)", .albums),
-            ("歌曲", "\(library.tracks.count)", .songs),
+            ("专辑", "\(albums.count) 张", .albums),
+            ("歌曲", "\(library.tracks.count) 首", .songs),
             ("收藏", "\(favorites.count) 首", .favorites),
-            ("歌手", "\(artists.count)", .artists),
+            ("歌手", "\(artists.count) 位", .artists),
         ]
         return VStack(spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
