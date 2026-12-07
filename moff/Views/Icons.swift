@@ -2,7 +2,16 @@ import SwiftUI
 
 /// 线性图标，路径取自原型（viewBox 24），1.5px 圆头描边，随尺寸等比放大。
 nonisolated enum Icon {
-    case play, pause, prev, next, shuffle, loop, queue, heart
+    case play, pause, prev, next, shuffle, loop, queue, heart, heartFilled
+    case chevronRight, search, more, importMusic
+
+    /// 原型里用 fill 而非 stroke 的图标。
+    var isFilled: Bool {
+        switch self {
+        case .play, .heartFilled, .more: true
+        default: false
+        }
+    }
 
     var path: Path {
         var p = Path()
@@ -40,8 +49,29 @@ nonisolated enum Icon {
             for (x, y) in [(16.0, 6.5), (16.0, 12), (12.0, 17.5)] { polyline(&p, [(4, y), (x, y)]) }
             polyline(&p, [(20, 6.5), (20, 15.3)])
             p.addEllipse(in: CGRect(x: 16, y: 15, width: 4, height: 4))
-        case .heart:
-            p.move(to: point(12, 20.3))
+        case .heart, .heartFilled:
+            Self.heart(&p)
+        case .chevronRight:
+            polyline(&p, [(9, 18), (15, 12), (9, 6)])
+        case .search:
+            p.addEllipse(in: CGRect(x: 4, y: 4, width: 14, height: 14))
+            polyline(&p, [(21, 21), (16.7, 16.7)])
+        case .more:
+            for x in [5.0, 12.0, 19.0] { p.addEllipse(in: CGRect(x: x - 2, y: 10, width: 4, height: 4)) }
+        case .importMusic:
+            polyline(&p, [(12, 3.5), (12, 14.5)])
+            polyline(&p, [(7.5, 10.5), (12, 15), (16.5, 10.5)])
+            polyline(&p, [(4, 14.5), (4, 17.5)])
+            p.addArc(center: point(7, 17.5), radius: 3, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: false)
+            polyline(&p, [(7, 20.5), (17, 20.5)])
+            p.addArc(center: point(17, 17.5), radius: 3, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: false)
+            polyline(&p, [(20, 17.5), (20, 14.5)])
+        }
+        return p
+    }
+
+    private static func heart(_ p: inout Path) {
+        p.move(to: point(12, 20.3))
             p.addCurve(to: point(2.6, 10.6), control1: point(12, 20.3), control2: point(3.6, 15.4))
             p.addCurve(to: point(7.3, 4.3), control1: point(1.9, 7.3), control2: point(4.1, 4.3))
             p.addCurve(to: point(12, 7.2), control1: point(9.2, 4.3), control2: point(10.8, 5.4))
@@ -49,8 +79,6 @@ nonisolated enum Icon {
             p.addCurve(to: point(21.4, 10.6), control1: point(19.9, 4.3), control2: point(22.1, 7.3))
             p.addCurve(to: point(12, 20.3), control1: point(20.4, 15.4), control2: point(12, 20.3))
             p.closeSubpath()
-        }
-        return p
     }
 }
 
@@ -68,9 +96,15 @@ struct IconView: View {
     var size: CGFloat = 24
 
     var body: some View {
-        IconShape(icon: icon)
-            .stroke(style: StrokeStyle(lineWidth: 1.5 * size / 24, lineCap: .round, lineJoin: .round))
-            .frame(width: size, height: size)
+        let shape = IconShape(icon: icon)
+        return Group {
+            if icon.isFilled {
+                shape.fill()
+            } else {
+                shape.stroke(style: StrokeStyle(lineWidth: 1.5 * size / 24, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(width: size, height: size)
     }
 }
 

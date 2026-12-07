@@ -6,7 +6,6 @@ struct PlayerView: View {
     @Environment(PlayerStore.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double?   // 拖动中的进度 0...1
-    @State private var artwork: UIImage?
     @State private var dragY: CGFloat = 0 // 下滑收起的位移
 
     private var duration: Double { player.duration }
@@ -33,9 +32,6 @@ struct PlayerView: View {
         }
         .offset(y: dragY)
         .gesture(dismissDrag)
-        .task(id: player.current?.id) {
-            artwork = player.current?.artworkURL.flatMap { UIImage(contentsOfFile: $0.path) }
-        }
     }
 
     // MARK: 下滑超过 110 收起，否则回弹（原型 .player 的拖动逻辑）
@@ -77,15 +73,7 @@ struct PlayerView: View {
     // MARK: 封面（宽 100%，直角）
 
     private var artworkView: some View {
-        Group {
-            if let artwork {
-                Image(uiImage: artwork).resizable().scaledToFill()
-            } else {
-                Palette.fill
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipped()
+        ArtworkView(artwork: player.current?.artwork, fallback: player.current?.album ?? "", cornerRadius: 0)
     }
 
     // MARK: 曲名（衬线 22/28，两行）+ 歌手 · 专辑（15/20）

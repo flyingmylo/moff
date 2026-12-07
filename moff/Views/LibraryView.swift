@@ -1,28 +1,21 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 第 2 步的临时根页面：曲库标题 + 导入状态 + 空状态 / 曲目列表 + 完成卡片。第 3 步整体换成正式曲库页。
+/// 曲库根页面（原型 libraryPage）：右上搜索 + 「…」菜单；最近播放区块（无记录隐藏）；大标题 + 统计；入口行 专辑 → 歌曲 → 收藏 → 歌手。
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(PlayerStore.self) private var player
     @State private var showImporter = false
+    @State private var showMenu = false
     @State private var showPlayer = false
+    @State private var path: [LibraryRoute] = []
 
     var body: some View {
-        ZStack {
-            Palette.bg.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    rootBar
-                    largeTitle
-                    importStatus
-                    if library.tracks.isEmpty { emptyState } else { rows }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .ignoresSafeArea(edges: .top)
-            if let summary = library.summary { summaryCard(summary) }
+        NavigationStack(path: $path) {
+            root
+                .navigationDestination(for: LibraryRoute.self) { route in destination(route) }
         }
+        .tint(Palette.accent)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder] + MusicImporter.supported,
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { library.importFiles(from: urls) }
@@ -30,33 +23,132 @@ struct LibraryView: View {
         .fullScreenCover(isPresented: $showPlayer) { PlayerView() }
     }
 
-    // MARK: 顶栏（96 高，含状态栏，按钮底对齐）。正式的搜索 + 「…」菜单第 3 步做。
+    // MARK: - 根页面
 
-    private var rootBar: some View {
-        HStack {
-            Spacer()
-            Button("导入音乐") { showImporter = true }
-                .font(.system(size: 15))
-                .foregroundStyle(Palette.label)
-                .padding(.horizontal, 10)
-                .frame(height: 44)
+    private var root: some View {
+        ZStack(alignment: .top) {
+            Palette.bg.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    rootBar
+                    recentSection
+                    LargeTitle(title: "曲库", meta: library.tracks.isEmpty ? "" : Format.total(library.tracks))
+                    importStatus
+                    if library.tracks.isEmpty { emptyState } else { entryRows }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .ignoresSafeArea(edges: .top)
+            if let summary = library.summary { summaryCard(summary) }
+            if showMenu { menu }
         }
-        .padding(.trailing, 10)
+        // 根页面自绘页头，导航栏隐藏；标题仍要设，推入页的返回键文字取自它。
+        .navigationTitle("曲库")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .navigationBar)
+    }
+
+    /// 顶栏 96 高（含状态栏），两个 44 按钮底对齐。搜索页是后续阶段，先只显示图标。
+    private var rootBar: some View {
+        HStack(spacing: 0) {
+            Spacer()
+            Button {} label: { IconView(icon: .search, size: 21).frame(width: 44, height: 44) }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.label)
+                .disabled(true)
+            Button { withAnimation(.easeOut(duration: 0.18)) { showMenu = true } } label: {
+                IconView(icon: .more, size: 21).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.label)
+        }
+        .padding(.horizontal, 10)
         .frame(height: 96, alignment: .bottom)
     }
 
-    // MARK: 大标题（衬线 600 34/40）
-
-    private var largeTitle: some View {
-        Text("曲库")
-            .font(.system(size: 34, weight: .semibold, design: .serif))
-            .tracking(0.17)
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 4)
+    @ViewBuilder private var recentSection: some View {
+        let recent = library.recentAlbums
+        if !recent.isEmpty {
+            SectionHead(title: "最近播放", value: "\(library.recentTracks.count) 首")
+            Shelf(albums: recent)
+        }
     }
 
-    // MARK: 导入进度（只在导入中显示，大标题下一行）
+    private var entryRows: some View {
+        let albums = library.albums, artists = library.artists, favorites = library.favorites
+        let entries: [(String, String, LibraryRoute)] = [
+            ("专辑", "\(albums.count)", .albums),
+            ("歌曲", "\(library.tracks.count)", .songs),
+            ("收藏", "\(favorites.count) 首", .favorites),
+            ("歌手", "\(artists.count)", .artists),
+        ]
+        return VStack(spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                EntryRow(title: entry.0, value: entry.1) { path.append(entry.2) }
+                    .overlay(alignment: .top) {
+                        if index > 0 { Palette.sep.frame(height: 0.5).padding(.leading, 20) }
+                    }
+            }
+        }
+        .padding(.top, 14)
+    }
+
+    /// 「…」菜单（原型 .menu）：只含「导入音乐」；点遮罩关闭。
+    private var menu: some View {
+        ZStack(alignment: .topTrailing) {
+            Palette.bg.opacity(0.001)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { closeMenu() }
+            VStack(spacing: 0) {
+                Button {
+                    closeMenu()
+                    showImporter = true
+                } label: {
+                    HStack(spacing: 12) {
+                        IconView(icon: .importMusic, size: 20).foregroundStyle(Palette.label2)
+                        Text("导入音乐").font(.system(size: 17)).foregroundStyle(Palette.label)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(minWidth: 220)
+            .padding(6)
+            .background(Palette.menu)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).stroke(Palette.edge, lineWidth: 1) }
+            .shadow(color: .black.opacity(0.35), radius: 20, y: 12)
+            .padding(.top, 100)
+            .padding(.trailing, 10)
+            .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))
+        }
+    }
+
+    private func closeMenu() { withAnimation(.easeOut(duration: 0.18)) { showMenu = false } }
+
+    // MARK: - 子页面
+
+    @ViewBuilder private func destination(_ route: LibraryRoute) -> some View {
+        switch route {
+        case .songs: SongsPage(onTap: play)
+        case .favorites: FavoritesPage(onTap: play)
+        case .albums: AlbumsPage()
+        case .artists: ArtistsPage()
+        case .album(let name): AlbumPage(name: name, onTap: play)
+        case .artist(let name): ArtistPage(name: name, onTap: play)
+        }
+    }
+
+    private func play(_ index: Int, _ tracks: [Track]) {
+        player.setQueue(tracks, startAt: index)
+        showPlayer = true
+    }
+
+    // MARK: - 导入进度（只在导入中显示，大标题下一行）
 
     @ViewBuilder private var importStatus: some View {
         if case .running(let done, let total) = library.importState {
@@ -68,87 +160,60 @@ struct LibraryView: View {
                 GeometryReader { geo in
                     Palette.fill.frame(height: 2)
                         .overlay(alignment: .leading) {
-                            Palette.accent.frame(width: geo.size.width * (total > 0 ? Double(done) / Double(total) : 0), height: 2)
+                            Palette.accent.frame(width: geo.size.width * CGFloat(done) / CGFloat(max(total, 1)), height: 2)
                         }
                 }
-                .frame(height: 2)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
         }
     }
 
-    // MARK: 空状态（原型 .empty-state）
+    // MARK: - 空状态
 
     private var emptyState: some View {
         VStack(spacing: 0) {
             Text("还没有音乐")
-                .font(.system(size: 22, design: .serif))
-                .lineSpacing(8)
+                .font(.system(size: 22, weight: .regular, design: .serif))
                 .foregroundStyle(Palette.label)
             Text("从「文件」导入本地音乐\n支持 MP3 / M4A / WAV / FLAC")
                 .font(.system(size: 15))
-                .lineSpacing(7)
-                .multilineTextAlignment(.center)
                 .foregroundStyle(Palette.label2)
+                .multilineTextAlignment(.center)
                 .padding(.top, 10)
-            Button("从「文件」导入") { showImporter = true }
-                .font(.system(size: 15))
-                .foregroundStyle(Palette.label)
-                .padding(.horizontal, 20)
-                .frame(height: 44)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.edge, lineWidth: 1))
-                .padding(.top, 28)
+            Button { showImporter = true } label: {
+                Text("从「文件」导入")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Palette.label)
+                    .padding(.horizontal, 20)
+                    .frame(height: 44)
+                    .background(Palette.bg)
+                    .overlay { RoundedRectangle(cornerRadius: 8).stroke(Palette.edge, lineWidth: 1) }
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 28)
         }
         .padding(.top, 150)
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: 曲目列表（临时：曲名 + 歌手 · 专辑，点行即播）
-
-    private var rows: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(library.tracks.enumerated()), id: \.element.id) { index, track in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
-                        .font(.system(size: 17, design: .serif))
-                        .lineLimit(2)
-                    Text("\(track.artist) · \(track.album)")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.label2)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 64)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    player.setQueue(library.tracks, startAt: index)
-                    showPlayer = true
-                }
-            }
-        }
-        .padding(.top, 10)
-    }
-
-    // MARK: 完成卡片（原型 .alert）
+    // MARK: - 导入完成卡片
 
     private func summaryCard(_ summary: LibraryStore.ImportSummary) -> some View {
         ZStack {
             Color.black.opacity(0.32).ignoresSafeArea()
+                .onTapGesture { library.dismissImportSummary() }
             VStack(spacing: 0) {
-                VStack(spacing: 4) {
-                    Text(summary.title)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Palette.label)
-                    Text(summaryLines(summary))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.label2)
-                }
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, 18)
+                Text(summary.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.label)
+                Text(summaryLines(summary))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.label2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .padding(.bottom, 18)
                 if !summary.failed.isEmpty { failures(summary.failed) }
                 Button("好") { library.dismissImportSummary() }
                     .font(.system(size: 17))
