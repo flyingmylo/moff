@@ -277,7 +277,7 @@ struct ArtistPage: View {
             SectionHead(title: "专辑")
             Shelf(albums: artist.albums)
             SectionHead(title: "歌曲")
-            SongList(tracks: artist.tracks, thumb: false, topPadding: 0)
+            SongList(tracks: artist.tracks, thumb: false, topPadding: 0, onTap: onTap)
         }
     }
 }
