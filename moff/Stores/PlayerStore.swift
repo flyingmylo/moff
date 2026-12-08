@@ -1,6 +1,11 @@
 import AVFoundation
 import Observation
 
+/// 播放模式：列表循环 / 随机循环 / 单曲循环。
+enum PlayMode {
+    case repeatAll, shuffle, repeatOne
+}
+
 /// 封装单个 AVPlayer 与自管队列（HANDOFF §3.3）。
 @MainActor
 @Observable
@@ -11,8 +16,8 @@ final class PlayerStore {
     private(set) var currentTime: Double = 0
     private(set) var duration: Double = 0   // 当前 AVPlayerItem 的时长
     private(set) var context = "歌曲"           // 队列来源（所在列表的标题）
-    var shuffle = false { didSet { if shuffle != oldValue { applyShuffle() } } }
-    var repeatAll = false
+    /// 播放模式，默认列表循环。进随机只打乱「接下来」，切出随机恢复原顺序。
+    var mode: PlayMode = .repeatAll { didSet { if (mode == .shuffle) != (oldValue == .shuffle) { applyShuffle() } } }
 
     /// 一首开始播放时回调（曲库记 playCount / lastPlayedAt）。
     var onTrackStarted: (@MainActor (Track) -> Void)?
@@ -78,7 +83,7 @@ final class PlayerStore {
         queue = tracks
         original = tracks
         context = title
-        if shuffle { shuffleUpcoming() }
+        if mode == .shuffle { shuffleUpcoming() }
         load(index, autoplay: true)
     }
 
@@ -138,15 +143,26 @@ final class PlayerStore {
         }
     }
 
-    /// 自动播到队尾：开了循环回第一首，否则停在最后一首开头并暂停。
+    /// 一曲自动播完：单曲循环重播当前曲，随机循环播完一遍重新洗牌从头播，列表循环到队尾回第一首。
     private func advance() {
-        if currentIndex + 1 < queue.count {
-            load(currentIndex + 1, autoplay: true)
-        } else if repeatAll, !queue.isEmpty {
-            load(0, autoplay: true)
-        } else {
+        guard !queue.isEmpty else { return }
+        if mode == .repeatOne {
             seek(to: 0)
-            pause()
+            play()
+            onTrackStarted?(queue[currentIndex])   // 每次重播都记一次，跨天循环时最近播放才是今天
+        } else if currentIndex + 1 < queue.count {
+            load(currentIndex + 1, autoplay: true)
+        } else {
+            if mode == .shuffle {
+                var next = queue.shuffled()
+                // 别让新一遍以刚播完的那首开头
+                if next.count > 1, let last = current?.id, next[0].id == last,
+                   let i = next.firstIndex(where: { $0.id != last }) {
+                    next.swapAt(0, i)
+                }
+                queue = next
+            }
+            load(0, autoplay: true)
         }
     }
 
@@ -169,7 +185,7 @@ final class PlayerStore {
 
     private func applyShuffle() {
         guard !queue.isEmpty else { return }
-        if shuffle {
+        if mode == .shuffle {
             shuffleUpcoming()
         } else {
             let played = Array(queue[...currentIndex])

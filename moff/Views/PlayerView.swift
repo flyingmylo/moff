@@ -12,6 +12,7 @@ struct PlayerView: View {
     /// 收起时整体移到屏外；1000 大于所有在售 iPhone 的屏高（最长 956）。
     private let hiddenOffset: CGFloat = 1000
     @State private var showQueue = false
+    @State private var toast: String?   // 切换播放模式后的文案提示，1 秒后消失
 
     private var duration: Double { player.duration }
     private var shown: Double { scrub.map { $0 * duration } ?? player.currentTime }
@@ -181,9 +182,11 @@ struct PlayerView: View {
     private var controlsSub: some View {
         let favorite = player.current.map { library.isFavorite($0.id) } ?? false
         return HStack {
-            subButton(.shuffle, isOn: player.shuffle, label: "随机") { player.shuffle.toggle() }
-            Spacer()
-            subButton(.loop, isOn: player.repeatAll, label: "循环") { player.repeatAll.toggle() }
+            subButton(player.mode.icon, isOn: false, label: player.mode.title) {
+                player.mode = player.mode.next
+                withAnimation(.easeOut(duration: 0.2)) { toast = player.mode.title }
+            }
+            .overlay(alignment: .bottom) { modeToast.offset(y: -38) }   // 文案贴在图标上方，不挤布局
             Spacer()
             subButton(.queue, isOn: false, label: "队列") {
                 withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.3)) { showQueue = true }
@@ -221,6 +224,24 @@ struct PlayerView: View {
         .accessibilityLabel(label)
     }
 
+    // MARK: 模式提示：图标上方的文案，1 秒后淡出，不挤布局也不挡点击
+
+    @ViewBuilder
+    private var modeToast: some View {
+        if let toast {
+            Text(toast)
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.label)
+                .fixedSize()   // overlay 只给按钮宽，不加会一字一行
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .task(id: toast) {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }   // 被新文案打断就别清掉它
+                    withAnimation(.easeOut(duration: 0.25)) { self.toast = nil }
+                }
+        }
+    }
+
     // MARK: 工具
 
     private func clamp(_ fraction: Double) -> Double { min(max(fraction, 0), 1) }
@@ -228,5 +249,35 @@ struct PlayerView: View {
     private func fmt(_ seconds: Double) -> String {
         let s = max(0, Int(seconds.rounded(.down)))
         return "\(s / 60):\(String(format: "%02d", s % 60))"
+    }
+}
+
+// MARK: - 播放模式的展示：切换顺序、文案、图标
+
+private extension PlayMode {
+    /// 点一下按 列表循环 → 随机循环 → 单曲循环 切换。
+    var next: PlayMode {
+        switch self {
+        case .repeatAll: .shuffle
+        case .shuffle: .repeatOne
+        case .repeatOne: .repeatAll
+        }
+    }
+
+    /// 切换后的提示文案，也是无障碍标签。
+    var title: String {
+        switch self {
+        case .repeatAll: "列表循环"
+        case .shuffle: "随机循环"
+        case .repeatOne: "单曲循环"
+        }
+    }
+
+    var icon: Icon {
+        switch self {
+        case .repeatAll: .loop
+        case .shuffle: .shuffle
+        case .repeatOne: .loopOne
+        }
     }
 }

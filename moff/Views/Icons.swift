@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 线性图标，路径取自原型（viewBox 24），1.5px 圆头描边，随尺寸等比放大。
 nonisolated enum Icon {
-    case play, pause, prev, next, shuffle, loop, queue, heart, heartFilled
+    case play, pause, prev, next, shuffle, loop, loopOne, queue, heart, heartFilled
     case chevronRight, search, more, importMusic, remove, check
 
     /// 原型里用 fill 而非 stroke 的图标。
@@ -33,18 +33,10 @@ nonisolated enum Icon {
             polyline(&p, [(18.5, 4), (21.5, 7), (18.5, 10)])
             polyline(&p, [(18.5, 14), (21.5, 17), (18.5, 20)])
         case .loop:
-            polyline(&p, [(17, 2.5), (21, 6.5), (17, 10.5)])
-            p.move(to: point(3, 12))
-            p.addLine(to: point(3, 10))
-            p.addArc(center: point(6.5, 10), radius: 3.5,
-                     startAngle: .degrees(180), endAngle: .degrees(270), clockwise: true)
-            p.addLine(to: point(21, 6.5))
-            polyline(&p, [(7, 21.5), (3, 17.5), (7, 13.5)])
-            p.move(to: point(21, 12))
-            p.addLine(to: point(21, 14))
-            p.addArc(center: point(17.5, 14), radius: 3.5,
-                     startAngle: .degrees(0), endAngle: .degrees(90), clockwise: true)
-            p.addLine(to: point(3, 17.5))
+            Self.loop(&p)
+        case .loopOne:
+            Self.loop(&p)
+            polyline(&p, [(10.6, 10.9), (12, 9.5), (12, 14.5)])
         case .queue:
             for (x, y) in [(16.0, 6.5), (16.0, 12), (12.0, 17.5)] { polyline(&p, [(4, y), (x, y)]) }
             polyline(&p, [(20, 6.5), (20, 15.3)])
@@ -66,12 +58,28 @@ nonisolated enum Icon {
             polyline(&p, [(12, 3.5), (12, 14.5)])
             polyline(&p, [(7.5, 10.5), (12, 15), (16.5, 10.5)])
             polyline(&p, [(4, 14.5), (4, 17.5)])
-            p.addArc(center: point(7, 17.5), radius: 3, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: false)
+            p.addArc(center: point(7, 17.5), radius: 3, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
             polyline(&p, [(7, 20.5), (17, 20.5)])
-            p.addArc(center: point(17, 17.5), radius: 3, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: false)
+            p.addArc(center: point(17, 17.5), radius: 3, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
             polyline(&p, [(20, 17.5), (20, 14.5)])
         }
         return p
+    }
+
+    /// 列表循环 / 单曲循环共用的双向箭头环（原型 repeat 图标）。
+    private static func loop(_ p: inout Path) {
+        polyline(&p, [(17, 2.5), (21, 6.5), (17, 10.5)])
+        p.move(to: point(3, 12))
+        p.addLine(to: point(3, 10))
+        p.addArc(center: point(6.5, 10), radius: 3.5,
+                 startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        p.addLine(to: point(21, 6.5))
+        polyline(&p, [(7, 21.5), (3, 17.5), (7, 13.5)])
+        p.move(to: point(21, 12))
+        p.addLine(to: point(21, 14))
+        p.addArc(center: point(17.5, 14), radius: 3.5,
+                 startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        p.addLine(to: point(3, 17.5))
     }
 
     private static func heart(_ p: inout Path) {

@@ -67,7 +67,7 @@
   - 提示卡（导入完成 / 删除确认共用 `Views/AlertCard.swift`）：居中、液态玻璃（`glassEffect`）、270 宽、圆角 22、17 半粗标题、15 次级说明、胶囊按钮（44 高、tertiarySystemFill 底）；遮罩 25% 黑；出现 / 消失 0.22s 淡入 + 0.94 放大（删除确认 0.18s）。
   - 详情页（歌手/专辑）：衬线大标题（可两行）+ 统计；专辑页 = 大封面 + 专辑名 + 歌手 + 「歌曲」列表（按序号排序，有缩略图）；歌手页 = 「专辑」横排小封面 + 「歌曲」纯文字列表。
   - 迷你播放器：底部 94px（含 34px 安全区），40px 小封面 + 衬线曲名 + 歌手 + 上一首/播放暂停/下一首，顶边 1pt accent 进度线；点其余区域进入播放页；无当前曲时隐藏。
-  - 播放页：全屏覆盖，顶部收起柄 + "正在播放 · 来源"，**下滑 >110px 收起**；封面宽 84% 居中（原型坐标：封面 y 129–499，曲名 525–581，进度 711–763，主控制 781–845，次级 869–905，屏高 956）；曲名衬线 22/28 两行省略，紧贴封面；歌手 · 专辑 15 次级灰；细进度线 2px，拖动时才显示圆点，左右时间；主控制一行 ⏮ ⏯ ⏭ 线性图标；次级一行 随机 / 循环 / 队列 / 收藏（开启或已收藏标 accent）。
+  - 播放页：全屏覆盖，顶部收起柄 + "正在播放 · 来源"，**下滑 >110px 收起**；封面宽 84% 居中（原型坐标：封面 y 129–499，曲名 525–581，进度 711–763，主控制 781–845，次级 869–905，屏高 956）；曲名衬线 22/28 两行省略，紧贴封面；歌手 · 专辑 15 次级灰；细进度线 2px，拖动时才显示圆点，左右时间；主控制一行 ⏮ ⏯ ⏭ 线性图标；次级一行 播放模式 / 队列 / 收藏（模式按钮点一下按 列表循环 → 随机循环 → 单曲循环 切换，图标上方出 1 秒文案；已收藏标 accent）。
   - 队列面板：底部弹层，最高 76%；「正在播放 / 接下来 · n 首 / 已播放 · n 首（淡显）」三段；行可左滑「移除」（只动队列不动曲库；移除当前曲则切下一首）；点行切歌；随机开启时按随机顺序显示；拖动排序不做。
   - 设置页（后续阶段）：关于 Moff / 版本 / 签名 7 天到期提示 / 清理缺失文件记录。搜索页也是后续阶段（PRD 标 v2 = 后续阶段，不是不做）。
   - 导入流程：入口 = 「…」→ 导入音乐，或空曲库页中央「还没有音乐」+「从「文件」导入」+ 小字「支持 MP3 / M4A / WAV / FLAC」→ 系统选择器（多选，选文件夹 = 整个）→ 回曲库，大标题下一行「正在导入 23 / 128」+ accent 细进度线，期间可操作，每首入库即出现 → 完成弹小卡片「导入完成：已添加 n / 跳过 n（重复）/ 失败 n（列原因）」。
@@ -121,7 +121,7 @@
 - 远程 `origin` = `git@github.com:flyingmylo/moff.git`，**走 SSH**（HTTPS 无凭据、`gh` 未登录）。远程停在 `8a81a2e`（第 2 步末），之后 14 个提交未推送。仓库含 `demo/covers` 17 张商业封面。
 - 工程配置：Bundle ID `com.mylo.moff`；`DEVELOPMENT_TEAM 2VJCCM4CK5`（Personal Team，签名 7 天过期）；部署目标 iOS 27.0；平台 `iphoneos iphonesimulator`；iPhone only；根目录 `Info.plist` 只含 `UIBackgroundModes = [audio]`，其余键由 `GENERATE_INFOPLIST_FILE` 生成。Xcode 弹「Inherit Development Team from Project Settings」推荐项可忽略。
 - 设备：真机 iPhone 17 Pro Max「Mylos iPhone」（UDID `00008150-000E213C14F3C01C`，iOS 27.0，开发者模式与信任已做完）；模拟器 iPhone 18 Pro Max（iOS 27.2）已装运行时。模拟器「文件 → 我的 iPhone」目录 = `~/Library/Developer/CoreSimulator/Devices/C70F38EE-7985-4FBA-9DEC-AB3B7B489AA8/data/Containers/Shared/AppGroup/606BCB67-606F-4806-B4D0-FF01D4C6C4AA/File Provider Storage/`，用 `cp -c` 推入 FLAC 测试文件（A/B 两张专辑）不占空间。
-- 源码 20 个文件约 2500 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、随机 / 循环）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
+- 源码 20 个文件约 2500 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、播放模式）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
 - 构建验证（两个目的地都要跑，模拟器目的地曾先暴露编译错误）：
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' CODE_SIGNING_ALLOWED=NO`
