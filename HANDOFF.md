@@ -8,7 +8,7 @@
 
 - **目标**：做一个**只给用户自己用**的 iOS 离线音乐播放器，装到用户的 iPhone 17 Pro Max（iOS 27.0）上。不上架、不登录、无服务端。
 - **状态**：§7 六步全部完成并真机验收通过（2026-12-07），App 已装在用户 iPhone 上自用。26 个提交。
-- **下一步**：见 §8（推送远程、定位首次播放卡顿、可选项）。
+- **下一步**：首次播放长停顿已抓到 LLDB 内部暂停证据；有线对照明显改善，用户同意暂停排查，只保留列表按需布局和下标检查（见 §13）；推送与可选项见 §8。
 - **设计基线**：`demo/prd.html`（项目根目录下，单文件 HTML，含可交互原型 + PRD；原在 `/Users/Mylo/supernova/moff/demo/`，2026-12-07 已整体移入）。用户已接受此基线，**不要再主动做结构性重设计**（见 §2 教训）。
 
 ## 1. 用户画像与协作规则（最重要，先读）
@@ -125,7 +125,7 @@
 - 构建验证（两个目的地都要跑，模拟器目的地曾先暴露编译错误）：
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' CODE_SIGNING_ALLOWED=NO`
-- 已知缺口（用户已知，未排期）：① 首次点歌弹出播放页有明显卡顿，未定位（候选：AVPlayer 首次 `play()` 初始化输出链路、首次发布锁屏信息的 XPC、播放页视图树首次创建）；② 队列面板只能点遮罩关闭，无下拉收起；③ 根页面隐藏系统导航栏，无右滑返回（推入页是系统导航栏，有）；④ 设置页未做；⑤ 中文字体回退苹方，衬线仅英文数字（New York）。
+- 已知缺口（用户已知，未排期）：① 附加 LLDB 时首次播放有明显卡顿，已抓到首次音频库加载触发的调试器内部暂停（见 §13）；② 队列面板只能点遮罩关闭，无下拉收起；③ 根页面隐藏系统导航栏，无右滑返回（推入页是系统导航栏，有）；④ 设置页未做；⑤ 中文字体回退苹方，衬线仅英文数字（New York）。
 - 提交习惯：中文提交信息，一步拆多个小提交，**每个提交前单独向用户确认**；用户回答常是「1」= 选推荐项。
 
 ## 7. 实施顺序（已确认，2026-12-07 六步全部完成）
@@ -142,7 +142,7 @@
 ## 8. 下一步（按优先级）
 
 1. **推送**：删除功能提交后推送（用户要求时）。
-2. **首次播放卡顿**：真机 Product → Profile → Animation Hitches 录一次首次点歌，看 hitch 帧主线程调用栈；候选预热：启动时空 item `preroll`、启动时空发布一次锁屏信息。定位前不做盲改。
+2. **首次播放调试停顿**：LLDB 内部暂停已定位，有线对照明显改善，用户同意暂停排查（§13）。日常断点调试用有线；动画性能验收使用关闭 Debug executable 或从桌面冷启动的同一 Debug 包。
 3. 可选（用户提出再做）：设置页（关于 / 版本 / 签名 7 天到期提示 / 清理缺失文件记录）；队列面板下拉收起；C 方案（暴露 App 的 Documents 给「文件」+ 启动扫描，不拷贝，foobar2000 主路径；纯增量约半天）；中文衬线字体。
 4. 自用期改动仍遵守：最小实现、小步提交、先确认再写。给用户的解释可用前端类比（`body` ≈ 纯 render，`@State` ≈ useState，`@Observable` + `.environment()` ≈ store/Context，`.task {}` ≈ useEffect，`Identifiable` ≈ key，`protocol` ≈ interface）。
 
@@ -170,7 +170,7 @@
 
 ## 11. 未决事项
 
-- 首次播放卡顿根因未定位（见 §8 第 2 条）。
+- 有线附加 LLDB 后首次播放仍有轻微卡顿，用户同意暂停排查；不能宣称调试状态下的掉帧已彻底消除（见 §13）。
 - 设置页做什么、何时做；队列面板要不要下拉收起。
 - 是否做 C 方案（引用 `Documents` 而不拷贝）：结论是推迟，真机导入拷贝已跑通。
 - 中文衬线字体：现在中文回退苹方，与原型网页一致；要中文宋体需显式指定 Songti SC，属设计改动。
@@ -180,4 +180,18 @@
 ## 12. 开放目标
 
 - 原始目标已达成：Moff 六步全部完成，装在用户 iPhone 上自用（2026-12-07）。
-- 剩余：推送远程、定位首次播放卡顿、§8 第 3 条可选项。
+- 剩余：推送远程、§8 第 3 条可选项。首次播放调试停顿暂不继续排查。
+
+## 13. 首次播放卡顿诊断与修正（2026-12-08）
+
+- 初次诊断从曲库根页自动点播，发现约 20–28 ms 主线程间隔，Time Profiler 栈集中于 SwiftUI 图更新、文字测量、字体加载与中文字体回退。禁用音频/锁屏发布、封面后仍有同类停顿。该路径没有覆盖用户从列表页手动点击、Cmd+R 调试运行的完整情况。
+- 第一版曾新增 PlayerPresentationGate，在屏外布局后用 CADisplayLink 等两次回调再展开。自动测试约 36 ms 后触发展开，但用户实测反馈等待接近一秒、体验更差。**该方案已删除**；屏外布局和帧回调不能作为展开的可靠及时触发条件。一秒延迟的精确原因未抓到实际调用栈，不应声称已证明。
+- 当前恢复 `setQueue` 后立即 `openPlayer`，无定时器、帧回调或额外异步展开请求。按用户确认，撤回收益未经独立验证的迷你播放器常驻及两处非空文字提前布局；迷你播放器恢复仅在有当前歌曲且未编辑时创建。完整播放页保持原有屏外常驻结构。点歌入口保留下标检查。
+- `SongList` 从 VStack 改为 LazyVStack，避免一次创建整表包含横向 ScrollView 的歌曲行。真机 Debug 从歌曲页自动点播：常规 VStack 首次主线程采样间隔约 61.5 ms；LazyVStack 对照约 29.8 ms（第二次约 21.1 ms）。点歌到展开状态设置约 2.5 ms。结果有系统调度和缓存误差，不能作为精确函数耗时或完全消除可见掉帧的证明。
+- 用户视频：19.202–19.885 秒播放页停在展开中途，约 0.68 秒；第二、三次展开约 0.33 秒且连续。相同 Debug 包从桌面冷启动正常，关闭 Run → Info → Debug executable 正常，重新启用即复现。
+- 单独关闭 Thread Performance Checker、Main Thread Checker、Debug XPC services、Enable user interface debugging 均无效；均已恢复。
+- 2026-12-08 最新复现抓到 LLDB 内部暂停。日志 `/private/tmp/moff-firstplay-lldb.log`、`/private/tmp/moff-firstplay-remote.log`：首次加载 `libEmbeddedSystemAUs.dylib`、`libAudioDSP.dylib`、`AudioCodecs` 分别触发 7、7、2 次 stop，恢复普通全线程运行前分别经历约 722.8、512.9、131.1 ms。期间远程命令为多次 `vCont;s:<工作线程>`，而非恢复全进程的 `c`；主线程 PC 始终停在 `mach_msg2_trap + 8`。
+- 已用设备本地符号核对首个 stop PC `0x19e12f5c8` = dyld 的 `lldb_image_notifier`。LLDB 明确记录 `suppressing state stopped ... should_broadcast == false`，因此 Xcode UI 不显示命中断点，但应用确实被内部调试流程暂停。首次音频库加载是触发点，长停顿来自 LLDB 处理暂停及逐线程步进；布局优化或把音频工作放到后台不能消除这种进程暂停。
+- 上述时长来自带日志的另一次复现，日志本身可能改变耗时，不等同于录屏的精确时间。用户关闭手机 Wi-Fi 并改用有线后，反馈不再有原先约 0.7 秒的明显停顿，但仍能看到轻微卡顿。该对照支持无线通信放大调试停顿；没有证明剩余卡顿的组成，也不应宣称网络是唯一原因、正在下载符号或特定版本 Xcode 存在已知缺陷。
+- 临时 Scheme LLDB Init File 已清空，诊断运行已 Stop，Debug executable 保持开启。未新增启动音频预热、私有库加载或展开等待等代码。用户同意暂停排查：断点调试用有线，动画验收脱离调试器；若桌面冷启动也出现明显卡顿，再按实际调用栈排查。
+- 诊断代码只在 `/private/tmp/moff-firstplay-diagnostic`，不进入仓库。歌曲页对照 `/private/tmp/moff-firstplay-immediate.log`、`/private/tmp/moff-firstplay-lazy.log`；自动播放会更新测试曲目的播放次数和最近播放。

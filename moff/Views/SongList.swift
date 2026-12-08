@@ -21,7 +21,8 @@ struct SongList: View {
     @State private var openedID: String?
 
     var body: some View {
-        VStack(spacing: 0) {
+        // 每行含横向 ScrollView；只创建可见行，避免首次播放刷新整张曲库的行布局。
+        LazyVStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                 SongRow(track: track, thumb: thumb, separator: index > 0,
                         isPlaying: player.current?.id == track.id,

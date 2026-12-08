@@ -5,7 +5,7 @@ import UIKit
 struct PlayerView: View {
     @Environment(PlayerStore.self) private var player
     @Environment(LibraryStore.self) private var library
-    /// 播放页常驻在根视图上，收起时整体移到屏外。这样首次构建的成本在启动时就付掉，点歌时不会卡。
+    /// 播放页常驻，收起时移到屏外；点歌后直接展开，不等待屏外视图的帧回调。
     @Binding var isPresented: Bool
     @State private var scrub: Double?   // 拖动中的进度 0...1
     @State private var dragY: CGFloat = 0 // 下滑收起的位移

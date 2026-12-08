@@ -172,6 +172,7 @@ struct LibraryView: View {
     }
 
     private func play(_ index: Int, _ tracks: [Track], _ title: String) {
+        guard tracks.indices.contains(index) else { return }
         player.setQueue(tracks, startAt: index, context: title)
         openPlayer()
     }
