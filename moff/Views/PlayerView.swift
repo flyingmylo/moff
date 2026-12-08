@@ -60,18 +60,19 @@ struct PlayerView: View {
     // MARK: 下滑超过 110 收起，否则回弹（原型 .player 的拖动逻辑）
 
     private var dismissDrag: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { dragY = max(0, $0.translation.height) }
+        // 页面本身会随手势移动，使用屏幕坐标，避免局部坐标随 offset 改变而反向修正位移。
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { value in
+                // 跟手阶段不继承尚未结束的展开 / 回弹动画。
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { dragY = max(0, value.translation.height) }
+            }
             .onEnded { value in
-                let spring = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34)
-                if value.translation.height > 110 {
-                    withAnimation(spring) { dragY = hiddenOffset }
-                    Task {
-                        try? await Task.sleep(for: .seconds(0.34))
-                        isPresented = false
-                    }
-                } else {
-                    withAnimation(spring) { dragY = 0 }
+                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34)) {
+                    // 同一次更新决定回弹或收起，不再依赖延时任务二次切换页面状态。
+                    if value.translation.height > 110 { isPresented = false }
+                    dragY = 0
                 }
             }
     }
@@ -100,6 +101,7 @@ struct PlayerView: View {
 
     private var artworkView: some View {
         ArtworkView(artwork: player.current?.artwork, fallback: player.current?.album ?? "", cornerRadius: 0)
+            .id(player.current?.artwork)   // 换封面即换身份：init 里同步拿到占位图，上滑第一帧就有图
     }
 
     // MARK: 曲名（衬线 22/28，两行）+ 歌手 · 专辑（15/20）

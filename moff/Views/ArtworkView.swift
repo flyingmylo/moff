@@ -14,7 +14,7 @@ struct ArtworkView: View {
         self.artwork = artwork
         self.fallback = fallback
         self.cornerRadius = cornerRadius
-        // 先用已解码的小图占位，大图解码完再替换：播放页滑入时不会先露出灰块。
+        // 先用已解码的任一尺寸占位，目标尺寸解码完再替换：播放页滑入时不会先露出灰块。
         _image = State(initialValue: ArtworkCache.placeholder(named: artwork))
     }
 
@@ -53,7 +53,7 @@ enum ArtworkCache {
         cache.totalCostLimit = 64 << 20
         return cache
     }()
-    /// 小尺寸（≤ 256px）的解码结果另存一份，供大尺寸解码期间占位。
+    /// 每张封面最近一次解码的结果另存一份（不限尺寸），供其他尺寸解码期间占位。
     private static let small: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.totalCostLimit = 32 << 20
@@ -72,7 +72,7 @@ enum ArtworkCache {
         let url = URL.applicationSupportDirectory.appending(path: "Artwork").appending(path: name)
         guard let image = await downsample(url, maxPixel: maxPixel) else { return nil }
         cache.setObject(image, forKey: key, cost: maxPixel * maxPixel * 4)
-        if maxPixel <= 256 { small.setObject(image, forKey: name as NSString, cost: maxPixel * maxPixel * 4) }
+        small.setObject(image, forKey: name as NSString, cost: maxPixel * maxPixel * 4)
         return image
     }
 
