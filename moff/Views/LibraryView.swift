@@ -15,10 +15,7 @@ struct LibraryView: View {
     var body: some View {
         ZStack {
             navigation
-            if showPlayer {
-                PlayerView { showPlayer = false }
-                    .transition(.move(edge: .bottom))
-            }
+            PlayerView(isPresented: $showPlayer)
         }
     }
 
@@ -36,7 +33,7 @@ struct LibraryView: View {
         }
     }
 
-    /// 播放页从底部滑入（原型 .player.open，.34s）。
+    /// 播放页从底部滑入（原型 .player.open，.34s）；它一直挂在 ZStack 里，收起时在屏外。
     private func openPlayer() {
         withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34)) { showPlayer = true }
     }

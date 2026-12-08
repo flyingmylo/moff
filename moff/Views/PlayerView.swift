@@ -5,10 +5,12 @@ import UIKit
 struct PlayerView: View {
     @Environment(PlayerStore.self) private var player
     @Environment(LibraryStore.self) private var library
-    /// 收起请求（下滑超过 110）。
-    let dismiss: () -> Void
+    /// 播放页常驻在根视图上，收起时整体移到屏外。这样首次构建的成本在启动时就付掉，点歌时不会卡。
+    @Binding var isPresented: Bool
     @State private var scrub: Double?   // 拖动中的进度 0...1
     @State private var dragY: CGFloat = 0 // 下滑收起的位移
+    /// 收起时整体移到屏外；1000 大于所有在售 iPhone 的屏高（最长 956）。
+    private let hiddenOffset: CGFloat = 1000
     @State private var showQueue = false
 
     private var duration: Double { player.duration }
@@ -19,6 +21,15 @@ struct PlayerView: View {
             playerPage
             if showQueue {
                 QueuePanelView { withAnimation(.easeOut(duration: 0.25)) { showQueue = false } }
+            }
+        }
+        .offset(y: isPresented ? dragY : hiddenOffset)
+        .allowsHitTesting(isPresented)
+        .accessibilityHidden(!isPresented)
+        .onChange(of: isPresented) { _, presented in
+            if !presented {
+                dragY = 0
+                showQueue = false
             }
         }
     }
@@ -42,7 +53,6 @@ struct PlayerView: View {
             }
             .ignoresSafeArea(edges: .bottom)
         }
-        .offset(y: dragY)
         .gesture(dismissDrag)
     }
 
@@ -54,10 +64,10 @@ struct PlayerView: View {
             .onEnded { value in
                 let spring = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34)
                 if value.translation.height > 110 {
-                    withAnimation(spring) { dragY = 1000 }
+                    withAnimation(spring) { dragY = hiddenOffset }
                     Task {
                         try? await Task.sleep(for: .seconds(0.34))
-                        dismiss()
+                        isPresented = false
                     }
                 } else {
                     withAnimation(spring) { dragY = 0 }
