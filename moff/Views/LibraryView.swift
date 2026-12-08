@@ -1,12 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 曲库根页面（原型 libraryPage）：右上搜索 + 「…」菜单；最近播放区块（无记录隐藏）；大标题 + 统计；入口行 专辑 → 歌曲 → 收藏 → 歌手。
+/// 曲库根页面（原型 libraryPage）：右上搜索 + 设置（齿轮）；最近播放区块（无记录隐藏）；大标题 + 统计；入口行 专辑 → 歌曲 → 收藏 → 歌手。
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(PlayerStore.self) private var player
     @State private var showImporter = false
-    @State private var showMenu = false
     @State private var showPlayer = false
     @State private var path: [LibraryRoute] = []
     /// 歌曲 / 专辑页的编辑模式；编辑时隐藏迷你播放器。
@@ -66,7 +65,6 @@ struct LibraryView: View {
             .ignoresSafeArea(edges: .top)
             .contentMargins(.bottom, player.current == nil ? 0 : MiniPlayerView.height, for: .scrollContent)
             if let summary = library.summary { summaryCard(summary) }
-            if showMenu { menu }
         }
         .animation(.easeOut(duration: 0.22), value: library.summary == nil)
         // 根页面自绘页头，导航栏隐藏；标题仍要设，推入页的返回键文字取自它。
@@ -75,21 +73,27 @@ struct LibraryView: View {
         .toolbarVisibility(.hidden, for: .navigationBar)
     }
 
-    /// 顶栏 96 高（含状态栏），两个 44 按钮底对齐。搜索页是后续阶段，先只显示图标。
+    /// 顶栏 106 高（62 的状态栏 + 44 的玻璃圆，和系统导航栏几何一致），两个 44 玻璃圆按钮底对齐、间隔 8。玻璃圆用 glassEffect 手动画：系统 .glass 按钮样式会在 44 的 label 外再撑出 68×58。搜索页是后续阶段，先只显示图标。
     private var rootBar: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 8) {
             Spacer()
-            Button { path.append(.search) } label: { IconView(icon: .search, size: 21).frame(width: 44, height: 44) }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.label)
-            Button { withAnimation(.easeOut(duration: 0.18)) { showMenu = true } } label: {
-                IconView(icon: .more, size: 21).frame(width: 44, height: 44)
+            Button { path.append(.search) } label: {
+                IconView(icon: .search, size: 21).frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: Circle())
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.label)
+            Button { path.append(.settings) } label: {
+                IconView(icon: .settings, size: 21).frame(width: 44, height: 44)
+                    .glassEffect(.regular.interactive(), in: Circle())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Palette.label)
         }
         .padding(.horizontal, 10)
-        .frame(height: 96, alignment: .bottom)
+        .frame(height: 106, alignment: .bottom)
     }
 
     @ViewBuilder private var recentSection: some View {
@@ -119,43 +123,6 @@ struct LibraryView: View {
         .padding(.top, 14)
     }
 
-    /// 「…」菜单（原型 .menu）：只含「导入音乐」；点遮罩关闭。
-    private var menu: some View {
-        ZStack(alignment: .topTrailing) {
-            Palette.bg.opacity(0.001)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { closeMenu() }
-            VStack(spacing: 0) {
-                Button {
-                    closeMenu()
-                    showImporter = true
-                } label: {
-                    HStack(spacing: 12) {
-                        IconView(icon: .importMusic, size: 20).foregroundStyle(Palette.label2)
-                        Text("导入音乐").font(.system(size: 17)).foregroundStyle(Palette.label)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 46)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .frame(minWidth: 220)
-            .padding(6)
-            .background(Palette.menu)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).stroke(Palette.edge, lineWidth: 1) }
-            .shadow(color: .black.opacity(0.35), radius: 20, y: 12)
-            .padding(.top, 100)
-            .padding(.trailing, 10)
-            .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))
-        }
-    }
-
-    private func closeMenu() { withAnimation(.easeOut(duration: 0.18)) { showMenu = false } }
-
     // MARK: - 子页面
 
     @ViewBuilder private func destination(_ route: LibraryRoute) -> some View {
@@ -168,6 +135,7 @@ struct LibraryView: View {
         case .artist(let name): ArtistPage(name: name, onTap: { play($0, $1, route.title) })
         case .recent: RecentPage(onTap: { play($0, $1, route.title) })
         case .search: SearchPage(onTap: { play($0, $1, route.title) })
+        case .settings: SettingsPage(onImport: { showImporter = true })
         }
     }
 

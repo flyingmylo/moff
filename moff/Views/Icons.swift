@@ -3,12 +3,12 @@ import SwiftUI
 /// 线性图标，路径取自原型（viewBox 24），1.5px 圆头描边，随尺寸等比放大。
 nonisolated enum Icon {
     case play, pause, prev, next, shuffle, loop, loopOne, queue, heart, heartFilled
-    case chevronRight, search, more, importMusic, remove, check
+    case chevronRight, search, importMusic, remove, check, settings
 
     /// 原型里用 fill 而非 stroke 的图标。
     var isFilled: Bool {
         switch self {
-        case .play, .heartFilled, .more: true
+        case .play, .heartFilled: true
         default: false
         }
     }
@@ -48,8 +48,17 @@ nonisolated enum Icon {
         case .search:
             p.addEllipse(in: CGRect(x: 4, y: 4, width: 14, height: 14))
             polyline(&p, [(21, 21), (16.7, 16.7)])
-        case .more:
-            for x in [5.0, 12.0, 19.0] { p.addEllipse(in: CGRect(x: x - 2, y: 10, width: 4, height: 4)) }
+        case .settings:
+            // 齿轮：8 齿外廓（齿顶 r8.5、齿根 r6.8）+ 中孔 r2.8，点用极坐标算。
+            var pts: [(Double, Double)] = []
+            for k in 0..<8 {
+                for (da, r) in [(-15.0, 6.8), (-10, 8.5), (10, 8.5), (15, 6.8)] {
+                    let a = Double(k) * 45 + da
+                    pts.append((12 + cos(a * .pi / 180) * r, 12 + sin(a * .pi / 180) * r))
+                }
+            }
+            polyline(&p, pts, close: true)
+            p.addEllipse(in: CGRect(x: 9.2, y: 9.2, width: 5.6, height: 5.6))
         case .remove:
             polyline(&p, [(5, 12), (19, 12)])
         case .check:

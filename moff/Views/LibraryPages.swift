@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - 路由
 
 enum LibraryRoute: Hashable {
-    case songs, albums, artists, favorites, recent, search
+    case songs, albums, artists, favorites, recent, search, settings
     case album(String), artist(String)
 
     /// 本页标题（系统导航栏显示）。
@@ -15,6 +15,7 @@ enum LibraryRoute: Hashable {
         case .favorites: "收藏"
         case .recent: "最近播放"
         case .search: "搜索"
+        case .settings: "设置"
         case .album(let name): name
         case .artist(let name): name
         }
@@ -358,6 +359,28 @@ struct ArtistsPage: View {
     var body: some View {
         PageScaffold(title: "歌手", header: { PageMeta(text: "\(library.artists.count) 位") }) {
             itemList(library.artists.map { ($0.name, "\($0.albums.count) 张专辑 · \($0.tracks.count) 首", .artist($0.name)) })
+        }
+    }
+}
+
+/// 设置页（最小版）：目前只有「导入音乐」；关于 / 版本 / 签名到期 / 清理缺失以后按 HANDOFF 加。选择器挂在根导航上，选完仍停在本页。
+struct SettingsPage: View {
+    let onImport: () -> Void
+
+    var body: some View {
+        PageScaffold(title: "设置", header: { EmptyView() }) {
+            Button(action: onImport) {
+                HStack(spacing: 12) {
+                    IconView(icon: .importMusic, size: 20).foregroundStyle(Palette.label2)
+                    Text("导入音乐").font(.system(size: 17)).foregroundStyle(Palette.label)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .frame(height: 56)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
         }
     }
 }
