@@ -7,49 +7,39 @@ import Observation
 final class LibraryStore {
     private(set) var tracks: [Track] = []
 
+    // 派生值：排序用的是本地化比较，整表重排要几十毫秒，所以只在 tracks 变化时算一次，不在 getter 里算。
+    private(set) var sortedTracks: [Track] = []
+    /// 收藏按曲名排序（HANDOFF §3.4：Track 只存 isFavorite，不记收藏时间）。
+    private(set) var favorites: [Track] = []
+    private(set) var recentTracks: [Track] = []
+    /// 最近播放里出现过的专辑，按最近顺序去重。
+    private(set) var recentAlbums: [Album] = []
+    private(set) var albums: [Album] = []
+    /// 歌手按 artist 字段分组，多歌手标签整体算一个。
+    private(set) var artists: [Artist] = []
+
     private let fileURL = URL.applicationSupportDirectory.appending(path: "library.json")
 
     init() {
         tracks = Self.load(from: fileURL) ?? []
+        recomputeAll()
         Task { await backfillMetadata() }
     }
 
     // MARK: - 派生
 
-    var sortedTracks: [Track] { tracks.sorted { SortKey.less($0.title, $1.title) } }
-
-    /// 收藏按曲名排序（HANDOFF §3.4：Track 只存 isFavorite，不记收藏时间）。
-    var favorites: [Track] { sortedTracks.filter(\.isFavorite) }
-
-    var recentTracks: [Track] {
-        tracks.filter { $0.lastPlayedAt != nil }.sorted { $0.lastPlayedAt! > $1.lastPlayedAt! }
-    }
-
-    /// 最近播放里出现过的专辑，按最近顺序去重。
-    var recentAlbums: [Album] {
-        var seen: Set<String> = []
-        return recentTracks.compactMap { track in
-            guard !seen.contains(track.album) else { return nil }
-            seen.insert(track.album)
-            return album(named: track.album)
-        }
-    }
-
-    var albums: [Album] {
+    private func recomputeAll() {
+        sortedTracks = tracks.sorted { SortKey.less($0.title, $1.title) }
+        favorites = sortedTracks.filter(\.isFavorite)
         let groups = Dictionary(grouping: tracks, by: \.album)
-        let list = groups.map { name, ts in
+        albums = groups.map { name, ts in
             Album(name: name, artist: ts[0].artist, tracks: ts.sorted(by: SortKey.track))
-        }
-        return list.sorted { a, b in
+        }.sorted { a, b in
             if a.name == MetadataReader.unknownAlbum { return b.name != MetadataReader.unknownAlbum }
             if b.name == MetadataReader.unknownAlbum { return false }
             return SortKey.less(a.name, b.name)
         }
-    }
-
-    /// 歌手按 artist 字段分组，多歌手标签整体算一个。
-    var artists: [Artist] {
-        Dictionary(grouping: tracks, by: \.artist).map { name, ts in
+        artists = Dictionary(grouping: tracks, by: \.artist).map { name, ts in
             let albums = Dictionary(grouping: ts, by: \.album)
                 .map { Album(name: $0.key, artist: name, tracks: $0.value.sorted(by: SortKey.track)) }
                 .sorted { SortKey.less($0.name, $1.name) }
@@ -58,6 +48,17 @@ final class LibraryStore {
             }
             return Artist(name: name, albums: albums, tracks: ordered)
         }.sorted { SortKey.less($0.name, $1.name) }
+        recomputeRecent()
+    }
+
+    private func recomputeRecent() {
+        recentTracks = tracks.filter { $0.lastPlayedAt != nil }.sorted { $0.lastPlayedAt! > $1.lastPlayedAt! }
+        var seen: Set<String> = []
+        recentAlbums = recentTracks.compactMap { track in
+            guard !seen.contains(track.album) else { return nil }
+            seen.insert(track.album)
+            return album(named: track.album)
+        }
     }
 
     func album(named name: String) -> Album? { albums.first { $0.name == name } }
@@ -72,20 +73,23 @@ final class LibraryStore {
 
     func add(_ track: Track) {
         tracks.append(track)
+        recomputeAll()
         save()
     }
 
     func toggleFavorite(_ id: String) {
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         tracks[i].isFavorite.toggle()
+        favorites = sortedTracks.filter(\.isFavorite)
         save()
     }
 
-    /// 开始播放即记一次（原型 markPlayed）。
+    /// 开始播放即记一次（原型 markPlayed）。只影响最近播放，不整表重排。
     func markPlayed(_ id: String) {
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         tracks[i].playCount += 1
         tracks[i].lastPlayedAt = .now
+        recomputeRecent()
         save()
     }
 
@@ -95,6 +99,7 @@ final class LibraryStore {
             try? FileManager.default.removeItem(at: track.url)
         }
         tracks.removeAll { ids.contains($0.id) }
+        recomputeAll()
         save()
     }
 
@@ -187,20 +192,32 @@ final class LibraryStore {
             tracks[i].artwork = meta.artwork
             changed = true
         }
-        if changed { save() }
+        if changed {
+            recomputeAll()
+            save()
+        }
     }
 
     // MARK: - 持久化
 
+    /// 写盘放到后台，前一次写完再写下一次（后写的总是最新的快照）。
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+
     private func save() {
-        do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(tracks).write(to: fileURL, options: .atomic)
-        } catch {
-            print("library.json 写入失败: \(error)")
+        let snapshot = tracks
+        let url = fileURL
+        let previous = saveTask
+        saveTask = Task.detached {
+            await previous?.value
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(snapshot).write(to: url, options: .atomic)
+            } catch {
+                print("library.json 写入失败: \(error)")
+            }
         }
     }
 
