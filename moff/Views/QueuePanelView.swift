@@ -104,7 +104,7 @@ struct QueuePanelView: View {
     private func row(_ track: Track, index: Int, separator: Bool = false) -> some View {
         // 随机时当前曲在播放顺序里的位置不等于它在面板里的行号，按 id 比
         let isCurrent = player.current?.id == track.id
-        return SongRow(track: track, thumb: isCurrent, separator: separator,
+        return SongRow(track: track, lead: .none, separator: separator,
                        isPlaying: isCurrent,
                        isOpen: openedID == track.id, action: .remove,
                        onOpen: { openedID = track.id },

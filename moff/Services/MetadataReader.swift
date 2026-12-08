@@ -39,9 +39,17 @@ nonisolated enum MetadataReader {
             default: break
             }
         }
-        // 曲序号没有 commonKey：按原始键名匹配（ID3v2.2 TRK / ID3v2.3+ TRCK / vorbis TRACKNUMBER），形如 "3/12"。
+        // 曲序号没有 commonKey：ID3v2.2 TRK / ID3v2.3+ TRCK / vorbis TRACKNUMBER 按原始键名匹配，形如 "3/12"；
+        // MP4/M4A 的 trkn（itsk/trkn）key 是 4 字节代码而非字符串，值是 8 字节大端原始数据：2 保留 + 2 序号 + 2 总数 + 2 保留。
         if trackNumber == nil {
             for item in items where item.commonKey == nil {
+                if item.identifier == .iTunesMetadataTrackNumber {
+                    if let data = try? await item.load(.dataValue), data.count >= 4 {
+                        let n = Int(data[2]) << 8 | Int(data[3])
+                        trackNumber = n > 0 ? n : nil
+                    }
+                    break
+                }
                 let raw = (item.key as? String)?.uppercased()
                 if raw == "TRK" || raw == "TRCK" || raw == "TRACKNUMBER" {
                     trackNumber = await string(item).flatMap { Int($0.prefix { $0 != "/" }) }

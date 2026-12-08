@@ -3,10 +3,15 @@ import SwiftUI
 /// 左滑露出的动作：曲库列表收藏 / 取消收藏，队列面板移除。
 enum SwipeAction { case favorite, remove }
 
+/// 行首：缩略图 / 序号（专辑页：15 次级灰等宽，28 宽右对齐，无序号留空）/ 无（纯文字行）。
+enum RowLead { case thumb, number, none }
+
 /// 歌曲列表（原型 songRow / .list）：点行即播、以本列表为队列；左滑 84 露出动作；正在播放曲名 accent。
 struct SongList: View {
     let tracks: [Track]
-    var thumb = true
+    var lead: RowLead = .thumb
+    /// 副标题「歌手 · 专辑」，专辑页关掉（专辑名行行相同）。
+    var showsSub = true
     var topPadding: CGFloat = 2
     var bottomPadding: CGFloat = 24
     /// 回调 (下标, 本列表)，由页面决定：setQueue + 打开播放页。
@@ -24,7 +29,7 @@ struct SongList: View {
         // 每行含横向 ScrollView；只创建可见行，避免首次播放刷新整张曲库的行布局。
         LazyVStack(spacing: 0) {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                SongRow(track: track, thumb: thumb, separator: index > 0,
+                SongRow(track: track, lead: lead, showsSub: showsSub, separator: index > 0,
                         isPlaying: player.current?.id == track.id,
                         isOpen: openedID == track.id,
                         action: onRemove == nil ? .favorite : .remove,
@@ -52,7 +57,8 @@ private struct SwipeSnap: ScrollTargetBehavior {
 
 struct SongRow: View {
     let track: Track
-    var thumb = true
+    var lead: RowLead = .thumb
+    var showsSub = true
     var separator = false
     var isPlaying = false
     var isOpen = false
@@ -101,18 +107,33 @@ struct SongRow: View {
     private var content: some View {
         HStack(spacing: 12) {
             if let selection { SelectionCircle(selected: selection.wrappedValue.contains(track.id)) }
-            if thumb {
+            switch lead {
+            case .thumb:
                 ArtworkView(artwork: track.artwork, fallback: track.album).frame(width: 44, height: 44)
+            case .number:
+                if let n = track.trackNumber {
+                    Text("\(n)")
+                        .font(.system(size: 15))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.label2)
+                        .frame(width: 28, alignment: .trailing)
+                } else {
+                    Color.clear.frame(width: 28, height: 1)
+                }
+            case .none:
+                EmptyView()
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
                     .font(.system(size: 17, design: .serif))
                     .foregroundStyle(isPlaying ? Palette.accent : Palette.label)
                     .lineLimit(2)
-                Text("\(track.artist) · \(track.album)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.label2)
-                    .lineLimit(1)
+                if showsSub {
+                    Text("\(track.artist) · \(track.album)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.label2)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.trailing, 12)

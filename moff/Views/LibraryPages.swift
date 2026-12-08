@@ -470,7 +470,7 @@ struct AlbumPage: View {
         let album = library.album(named: name) ?? Album(name: name, artist: "", tracks: [])
         return PageScaffold(title: name, largeTitle: false,
                             header: { DetailHeader(album: album, onPlayAll: { onTap(0, album.tracks) }) }) {
-            SongList(tracks: album.tracks, onTap: onTap)
+            SongList(tracks: album.tracks, lead: .number, showsSub: false, onTap: onTap)
         }
     }
 }
@@ -488,7 +488,7 @@ struct ArtistPage: View {
             SectionHead(title: "专辑")
             Shelf(albums: artist.albums)
             SectionHead(title: "歌曲")
-            SongList(tracks: artist.tracks, thumb: false, topPadding: 0, onTap: onTap)
+            SongList(tracks: artist.tracks, lead: .none, topPadding: 0, onTap: onTap)
         }
     }
 }
@@ -513,7 +513,7 @@ struct RecentPage: View {
                 VStack(spacing: 0) {
                     ForEach(groups(recent), id: \.name) { group in
                         GroupHead(group.name)
-                        SongList(tracks: group.tracks, thumb: false, topPadding: 0, bottomPadding: 0,
+                        SongList(tracks: group.tracks, lead: .none, topPadding: 0, bottomPadding: 0,
                                   onTap: { index, _ in onTap(group.offset + index, recent) })
                     }
                 }
