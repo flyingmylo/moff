@@ -33,6 +33,8 @@ final class PlayerStore {
     private var loadToken = 0
     /// 当前曲的 AVPlayerItem 是否已接到播放器上（没接上之前 play() 只记意图，不碰旧 item）。
     private var itemReady = false
+    /// 进行中的 seek 编号，0 表示没有。完成前周期回调报的还是旧进度，要丢掉，否则界面会闪一下旧时间。
+    private var seekID = 0
 
     var current: Track? { playOrder.indices.contains(currentIndex) ? playOrder[currentIndex] : nil }
 
@@ -42,7 +44,7 @@ final class PlayerStore {
         ) { [weak self] time in
             MainActor.assumeIsolated {
                 // 新 item 还没接上时，回调报的是旧曲进度，不能算到新曲头上。
-                guard time.isNumeric, let self, self.itemReady else { return }
+                guard time.isNumeric, let self, self.itemReady, self.seekID == 0 else { return }
                 self.currentTime = time.seconds
                 if self.currentTime - self.lastPublished >= 5 { self.publishNowPlaying() }
             }
@@ -127,7 +129,12 @@ final class PlayerStore {
     func seek(to seconds: Double) {
         guard itemReady else { return }
         currentTime = seconds
-        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        seekID += 1
+        let id = seekID
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { [weak self] _ in
+            // 被后来的 seek 打断时这里也会回调，所以只认最新那次
+            MainActor.assumeIsolated { if self?.seekID == id { self?.seekID = 0 } }
+        }
         publishNowPlaying()
     }
 
@@ -221,6 +228,7 @@ final class PlayerStore {
         loadToken += 1
         let token = loadToken
         itemReady = false
+        seekID = 0   // 换了 item，旧的 seek 回调晚到也清不到新状态
         if autoplay {
             isPlaying = true
             onTrackStarted?(playOrder[index])
