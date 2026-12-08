@@ -24,6 +24,10 @@ final class PlayerStore {
     private var lastPublished: Double = 0
     /// 未打乱时的顺序；关闭随机时按它恢复「接下来」的相对顺序。
     private var original: [Track] = []
+    /// 每次 load 递增；item 在后台创建，回来时若已经换歌就丢弃。
+    private var loadToken = 0
+    /// 当前曲的 AVPlayerItem 是否已接到播放器上（没接上之前 play() 只记意图，不碰旧 item）。
+    private var itemReady = false
 
     var current: Track? { queue.indices.contains(currentIndex) ? queue[currentIndex] : nil }
 
@@ -32,9 +36,10 @@ final class PlayerStore {
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated {
-                guard time.isNumeric else { return }
-                self?.currentTime = time.seconds
-                if let self, self.currentTime - self.lastPublished >= 5 { self.publishNowPlaying() }
+                // 新 item 还没接上时，回调报的是旧曲进度，不能算到新曲头上。
+                guard time.isNumeric, let self, self.itemReady else { return }
+                self.currentTime = time.seconds
+                if self.currentTime - self.lastPublished >= 5 { self.publishNowPlaying() }
             }
         }
         endTask = Task { [weak self] in
@@ -56,8 +61,8 @@ final class PlayerStore {
     func toggle() { isPlaying ? pause() : play() }
 
     func play() {
-        player.play()
         isPlaying = true
+        if itemReady { player.play() }
         publishNowPlaying()
     }
 
@@ -99,6 +104,7 @@ final class PlayerStore {
     }
 
     func seek(to seconds: Double) {
+        guard itemReady else { return }
         currentTime = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
         publishNowPlaying()
@@ -145,6 +151,8 @@ final class PlayerStore {
     }
 
     private func stop() {
+        loadToken += 1
+        itemReady = false
         player.replaceCurrentItem(with: nil)
         currentIndex = 0
         currentTime = 0
@@ -170,24 +178,34 @@ final class PlayerStore {
         }
     }
 
+    /// AVPlayerItem(url:) 会同步 XPC 到媒体服务（沙盒注册等），主线程上要 10 ms 左右，放到后台创建。
+    private nonisolated static func makeItem(at url: URL) -> AVPlayerItem { AVPlayerItem(url: url) }
+
     private func load(_ index: Int, autoplay: Bool) {
         currentIndex = index
         currentTime = 0
         duration = 0
-        let item = AVPlayerItem(url: queue[index].url)
-        player.replaceCurrentItem(with: item)
+        loadToken += 1
+        let token = loadToken
+        itemReady = false
+        if autoplay {
+            isPlaying = true
+            onTrackStarted?(queue[index])
+        }
+        publishNowPlaying()
+        let url = queue[index].url
         Task {
+            let item = await Task.detached(priority: .userInitiated) { Self.makeItem(at: url) }.value
+            guard token == loadToken else { return }
+            itemReady = true
+            player.replaceCurrentItem(with: item)
+            if isPlaying { player.play() }
             let seconds = (try? await item.asset.load(.duration))?.seconds ?? 0
-            if item === player.currentItem {
+            if token == loadToken {
                 duration = seconds.isFinite ? seconds : 0
                 publishNowPlaying()
             }
         }
-        if autoplay {
-            play()
-            onTrackStarted?(queue[index])
-        }
-        publishNowPlaying()
     }
 
     private func publishNowPlaying() {
