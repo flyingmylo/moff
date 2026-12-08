@@ -10,6 +10,8 @@ struct LibraryView: View {
     @State private var path: [LibraryRoute] = []
     /// 歌曲 / 专辑页的编辑模式；编辑时隐藏迷你播放器。
     @State private var editing = false
+    /// 点导入胶囊弹出的失败明细卡。
+    @State private var showFailures = false
 
     var body: some View {
         ZStack {
@@ -25,6 +27,8 @@ struct LibraryView: View {
         }
         // 盖在栈底（推入页同样可见）。栈级 safeAreaInset 不会传到推入页的滚动内容，所以各页面自己留出底部边距。
         .overlay(alignment: .bottom) { miniPlayer }
+        // 同样盖在栈上：导入胶囊在每页顶部可见，不跟着页面走。
+        .overlay { importFeedback }
         .tint(Palette.accent)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder] + MusicImporter.supported,
                       allowsMultipleSelection: true) { result in
@@ -56,7 +60,6 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     rootBar
                     LargeTitle(title: "曲库", meta: library.tracks.isEmpty ? "" : Format.total(library.tracks))
-                    importStatus
                     recentSection
                     if library.tracks.isEmpty { emptyState } else { entryRows }
                 }
@@ -64,9 +67,7 @@ struct LibraryView: View {
             }
             .ignoresSafeArea(edges: .top)
             .contentMargins(.bottom, player.current == nil ? 0 : MiniPlayerView.height, for: .scrollContent)
-            if let summary = library.summary { summaryCard(summary) }
         }
-        .animation(.easeOut(duration: 0.22), value: library.summary == nil)
         // 根页面自绘页头，导航栏隐藏；标题仍要设，推入页的返回键文字取自它。
         .navigationTitle("曲库")
         .navigationBarTitleDisplayMode(.inline)
@@ -145,25 +146,17 @@ struct LibraryView: View {
         openPlayer()
     }
 
-    // MARK: - 导入进度（只在导入中显示，大标题下一行）
+    // MARK: - 导入反馈（胶囊 + 失败明细卡；盖在导航栈上，每页可见）
 
-    @ViewBuilder private var importStatus: some View {
-        if case .running(let done, let total) = library.importState {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("正在导入 \(done) / \(total)")
-                    .font(.system(size: 13))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.label2)
-                GeometryReader { geo in
-                    Palette.fill.frame(height: 2)
-                        .overlay(alignment: .leading) {
-                            Palette.accent.frame(width: geo.size.width * CGFloat(done) / CGFloat(max(total, 1)), height: 2)
-                        }
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+    private var importFeedback: some View {
+        ZStack(alignment: .top) {
+            ImportToast(onTapFailures: { showFailures = true })
+                // 导航栏 44 + 8。overlay 从安全区顶起算，根页顶栏和系统导航栏一样是 62 + 44。
+                .padding(.top, 52)
+            if showFailures, let summary = library.summary { summaryCard(summary) }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.easeOut(duration: 0.22), value: showFailures)
     }
 
     // MARK: - 空状态
@@ -194,10 +187,15 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - 导入完成卡片
+    private func dismissSummary() {
+        showFailures = false
+        library.dismissImportSummary()
+    }
+
+    // MARK: - 导入失败明细卡（点胶囊弹出）
 
     private func summaryCard(_ summary: LibraryStore.ImportSummary) -> some View {
-        AlertCard(title: summary.title, onScrimTap: { library.dismissImportSummary() }, message: {
+        AlertCard(title: summary.title, onScrimTap: dismissSummary, message: {
             Text(summaryLines(summary))
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.label2)
@@ -206,7 +204,7 @@ struct LibraryView: View {
                 .padding(.bottom, summary.failed.isEmpty ? 16 : 8)
             if !summary.failed.isEmpty { failures(summary.failed) }
         }, actions: {
-            AlertButton(title: "好") { library.dismissImportSummary() }
+            AlertButton(title: "好", action: dismissSummary)
         })
     }
 

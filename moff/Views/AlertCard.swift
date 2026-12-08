@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 居中提示卡，照 iOS 27 系统弹出框的样子：液态玻璃卡片、17 半粗标题、15 次级说明、胶囊按钮。
-/// 导入完成 / 删除确认共用；点遮罩等于最保守的那个动作。
+/// 导入失败明细 / 删除确认共用；点遮罩等于最保守的那个动作。
 struct AlertCard<Message: View, Actions: View>: View {
     let title: String
     let onScrimTap: () -> Void

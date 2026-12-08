@@ -64,13 +64,13 @@
   - **无标签栏**。曲库是唯一根页面：右上角 44px 放大镜（推入搜索页）+ 齿轮（推入设置页；2026-12-09 改，原「…」菜单去掉）；内容自上而下 = 大标题「曲库」+ 统计「n 首 · 时长」→「最近播放」区块（标题整行可点进最近播放列表，不带计数；下方封面架 112px 格，点封面进专辑；无记录时整块隐藏）→ 入口行顺序 **专辑 n 张 → 歌曲 n 首 → 收藏 n 首 → 歌手 n 位**（2026-12-07 用户定：标题置顶、入口行统一带单位，与原型顺序不同）。
   - 列表页：衬线大标题 + 统计，滚走后收成内联标题（SF Pro）；返回按钮标签 = 上一页标题；点行即播，**以当时所在列表为播放队列**；左滑露出 84px「收藏/取消收藏」；正在播放曲名标 accent。最近播放页按 今天 / 昨天 / 本周 / 更早 分组。
   - 删除（2026-12-08 补，原规格缺口）：歌曲页与专辑页右上「编辑」进入编辑模式——行首选择圈（专辑为封面左上角）、左上「全选 / 取消全选」、左滑禁用、点行勾选不播放、迷你播放器隐藏、底部红色「删除（n 首 / n 张）」→ 居中确认卡（红色「删除」/「取消」）。删除 = 删 `Documents/Music` 文件 + 曲库记录 + 队列中对应项，封面缓存不动；正在播放的被删则同下标接续（原暂停保持暂停），删空则停止。删除条与确认卡的破坏性按钮用系统红，色表不加红。
-  - 提示卡（导入完成 / 删除确认共用 `Views/AlertCard.swift`）：居中、液态玻璃（`glassEffect`）、270 宽、圆角 22、17 半粗标题、15 次级说明、胶囊按钮（44 高、tertiarySystemFill 底）；遮罩 25% 黑；出现 / 消失 0.22s 淡入 + 0.94 放大（删除确认 0.18s）。
+  - 提示卡（导入失败明细 / 删除确认共用 `Views/AlertCard.swift`）：居中、液态玻璃（`glassEffect`）、270 宽、圆角 22、17 半粗标题、15 次级说明、胶囊按钮（44 高、tertiarySystemFill 底）；遮罩 25% 黑；出现 / 消失 0.22s 淡入 + 0.94 放大（删除确认 0.18s）。
   - 详情页（歌手/专辑）：衬线大标题（可两行）+ 统计；专辑页 = 大封面 + 专辑名 + 歌手 + 「播放全部」（居中一行，实心 play 14 + 15 medium accent，点击区 44 高；等同点第一首）+ 「歌曲」列表（按序号排序，行首序号、无缩略图、无副标题）；歌手页 = 「专辑」横排小封面 + 「歌曲」纯文字列表。
   - 迷你播放器：底部 94px（含 34px 安全区），40px 小封面 + 衬线曲名 + 歌手 + 上一首/播放暂停/下一首，顶边 1pt accent 进度线；点其余区域进入播放页；无当前曲时隐藏。
   - 播放页：全屏覆盖，顶部收起柄 + "正在播放 · 来源"，**下滑 >110px 收起**；封面宽 84% 居中（原型坐标：封面 y 129–499，曲名 525–581，进度 711–763，主控制 781–845，次级 869–905，屏高 956）；曲名衬线 22/28 两行省略，紧贴封面；歌手 · 专辑 15 次级灰；细进度线 2px 胶囊（两端半圆；按下 0.2 s 过渡加粗到 4px、圆点 10→14px 并显示，松手 seek 后回弹，时间文字不动），左右时间；主控制一行 ⏮ ⏯ ⏭ 线性图标；次级一行 播放模式 / 队列 / 收藏（模式按钮点一下按 列表循环 → 随机循环 → 单曲循环 切换，图标上方出 1 秒文案；已收藏标 accent）。
   - 队列面板：底部弹层，最高 76%，打开时面板从底部滑入、遮罩淡入（遮罩与 transition 在 PlayerView，QueuePanelView 只有面板）；点遮罩关闭；下拉柄或标题超过 110 松手关闭、否则回弹，列表滚到顶后继续向下拖同样接管为面板下拉（2026-12-09 补：列表区并挂 DragGesture，顶部越界回弹在内容上用 visualEffect 抵消、手势中不禁滚，内容不超高时 basedOnSize 不回弹，惯性滚到顶视觉上无回弹感）；关闭走两步：先把下拉位移滑出屏幕、遮罩随之变淡（easeInOut 0.3），完成后无动画移除——从点击/拖动手势回调触发的移除 transition 真机上不生效（探针里定时触发却正常，原因未查），位移动画与播放页下滑收起同一机制，关闭期间面板不响应触摸；面板高度 = 0.76 × 整屏高（含安全区，PlayerView 量），关闭滑出距离和遮罩淡出都以它为准；柄下 / 标题下各 12，标题下 0.5pt 通栏细线仅列表滚离顶部时显示（onScrollGeometryChange）；列表底部留 34 给 Home 指示条；整个队列按原始顺序平铺、当前曲仅曲名 accent 高亮（无封面）、不分组，打开时滚到当前曲；行可左滑「移除」（只动队列不动曲库；移除当前曲则切下一首）；点行切歌；队列始终按来源顺序显示、随机不重排（播放顺序在 PlayerStore 里另存，面板按 id 高亮当前曲）；拖动排序不做。
   - 设置页（2026-12-09 最小版：只有「导入音乐」一行，`Views/LibraryPages.swift` SettingsPage；关于 Moff / 版本 / 签名 7 天到期提示 / 清理缺失文件记录后续加）。搜索页也是后续阶段（PRD 标 v2 = 后续阶段，不是不做）。
-  - 导入流程：入口 = 齿轮 → 设置 → 导入音乐，或空曲库页中央「还没有音乐」+「从「文件」导入」+ 小字「支持 MP3 / M4A / WAV / FLAC」→ 系统选择器（多选，选文件夹 = 整个）→ 回曲库，大标题下一行「正在导入 23 / 128」+ accent 细进度线，期间可操作，每首入库即出现 → 完成弹小卡片「导入完成：已添加 n / 跳过 n（重复）/ 失败 n（列原因）」。
+  - 导入流程：入口 = 齿轮 → 设置 → 导入音乐，或空曲库页中央「还没有音乐」+「从「文件」导入」+ 小字「支持 MP3 / M4A / WAV / FLAC」→ 系统选择器（多选，选文件夹 = 整个）→ 顶部导航栏下方液态玻璃胶囊（`Views/ImportToast.swift`，盖在导航栈上每页可见，不跳页；2026-12-09 改，原为曲库页大标题下进度行 + 完成弹卡）「正在导入 23 / 128」+ accent 细进度线，期间可操作，每首入库即出现 → 完成后胶囊变「导入完成 · 已添加 n · 跳过 n（重复）· 失败 n」，无失败 3 秒自动消失，有失败停住、点按弹明细卡列原因。
   - 不做：自创手势、长按快进、摇一摇、可视化、封面取色/模糊背景。
 - 原型里的示例曲库（20 首虚构数据）与 17 张封面（`demo/covers/`，来自 iTunes Search API，480px JPEG，约 1.1 MB）仅供演示，不属于 App 资源。
 
@@ -121,7 +121,7 @@
 - 远程 `origin` = `git@github.com:flyingmylo/moff.git`，**走 SSH**（HTTPS 无凭据、`gh` 未登录）。远程停在 `8a81a2e`（第 2 步末），之后 14 个提交未推送。仓库含 `demo/covers` 17 张商业封面。
 - 工程配置：Bundle ID `com.mylo.moff`；`DEVELOPMENT_TEAM 2VJCCM4CK5`（Personal Team，签名 7 天过期）；部署目标 iOS 27.0；平台 `iphoneos iphonesimulator`；iPhone only；根目录 `Info.plist` 只含 `UIBackgroundModes = [audio]`，其余键由 `GENERATE_INFOPLIST_FILE` 生成。Xcode 弹「Inherit Development Team from Project Settings」推荐项可忽略。
 - 设备：真机 iPhone 17 Pro Max「Mylos iPhone」（UDID `00008150-000E213C14F3C01C`，iOS 27.0，开发者模式与信任已做完）；模拟器 iPhone 18 Pro Max（iOS 27.2）已装运行时。模拟器「文件 → 我的 iPhone」目录 = `~/Library/Developer/CoreSimulator/Devices/C70F38EE-7985-4FBA-9DEC-AB3B7B489AA8/data/Containers/Shared/AppGroup/606BCB67-606F-4806-B4D0-FF01D4C6C4AA/File Provider Storage/`，用 `cp -c` 推入 FLAC 测试文件（A/B 两张专辑）不占空间。
-- 源码 20 个文件约 2500 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、播放模式）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
+- 源码 20 个文件约 2500 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、播放模式）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、ImportToast 导入胶囊、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
 - 构建验证（两个目的地都要跑，模拟器目的地曾先暴露编译错误）：
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' CODE_SIGNING_ALLOWED=NO`
@@ -132,7 +132,7 @@
 
 每步实际拆成 2–4 个小提交，`git log --oneline` 可对上步骤编号。下面保留原始定义作为验收基准。
 1. **里程碑 1 · 播放页最小版**：App 内置一首歌（可先用上面那首 FLAC 的片段或任意 MP3），`PlayerStore` + `AVPlayer` 播放/暂停/上下首/进度拖动；播放页 = 封面 + 曲名 + 歌手 + 细进度线 + 控制；手机上能出声。验收：真机运行、声音正常、播放页与原型一致。
-2. 哈希 / 导入 / `library.json`：`.fileImporter` 多选 → 拷入 `Documents/Music/` → SHA-256 → 去重 → 写 JSON；导入进度与完成卡片按 §3.5。
+2. 哈希 / 导入 / `library.json`：`.fileImporter` 多选 → 拷入 `Documents/Music/` → SHA-256 → 去重 → 写 JSON；导入进度与完成胶囊按 §3.5。
 3. 元数据 + 曲库页：`MetadataReader` 读标签/时长/封面（按 `commonKey`），ImageIO 缩略图；曲库页（封面架 + 入口行）、歌曲/专辑/歌手/收藏页。
 4. 队列 + 进度 + 迷你播放器 + 队列面板。
 5. 后台与锁屏：Background Modes Audio、`AVAudioSession` playback、`MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`、中断与拔耳机处理。
