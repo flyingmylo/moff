@@ -163,24 +163,28 @@ struct PlayerView: View {
         .padding(.bottom, 30)
     }
 
-    // MARK: 进度（52 高：线在 16，时间在 28；拖动中才显示圆点，松手 seek）
+    // MARK: 进度（52 高：线在 16，时间在 28；按下线加粗、圆点放大并显示，松手 seek 后回弹）
 
     private var progress: some View {
         GeometryReader { geo in
+            let pressed = scrub != nil
+            let line = pressed ? 4.0 : 2.0, dot = pressed ? 14.0 : 10.0
             let fraction = duration > 0 ? min(max(shown / duration, 0), 1) : 0
             VStack(alignment: .leading, spacing: 0) {
-                Palette.fill
-                    .frame(height: 2)
+                Capsule().fill(Palette.fill)   // 两端半圆，加粗时半径跟着变
+                    .frame(height: line)
                     .overlay(alignment: .leading) {
-                        Palette.accent
-                            .frame(width: geo.size.width * fraction, height: 2)
+                        Capsule().fill(Palette.accent)
+                            .frame(width: geo.size.width * fraction, height: line)
                             .overlay(alignment: .trailing) {
                                 Circle().fill(Palette.accent)
-                                    .frame(width: 10, height: 10)
-                                    .offset(x: 5)
-                                    .opacity(scrub == nil ? 0 : 1)
+                                    .frame(width: dot, height: dot)
+                                    .offset(x: dot / 2)
+                                    .opacity(pressed ? 1 : 0)
                             }
                     }
+                    .frame(height: 2)   // 布局高度不变，加粗时向上下各长 1px，时间文字不动
+                    .animation(.easeOut(duration: 0.2), value: pressed)
                 times.padding(.top, 10)
             }
             .frame(height: 52, alignment: .top)
