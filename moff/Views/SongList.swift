@@ -64,6 +64,7 @@ struct SongRow: View {
     let onAction: () -> Void
     let onTap: () -> Void
 
+    @Environment(LibraryStore.self) private var library
     @State private var position = ScrollPosition(x: 0)
     private let snap = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.25)
 
@@ -142,8 +143,10 @@ struct SongRow: View {
             VStack(spacing: 4) {
                 switch action {
                 case .favorite:
-                    IconView(icon: track.isFavorite ? .heartFilled : .heart, size: 22)
-                    Text(track.isFavorite ? "取消收藏" : "收藏")
+                    // 传入的 track 是拷贝，收藏状态以曲库为准，别处收藏后这里才会跟着变。
+                    let isFavorite = library.isFavorite(track.id)
+                    IconView(icon: isFavorite ? .heartFilled : .heart, size: 22)
+                    Text(isFavorite ? "取消收藏" : "收藏")
                 case .remove:
                     IconView(icon: .remove, size: 22)
                     Text("移除")

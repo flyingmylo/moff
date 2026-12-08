@@ -80,6 +80,10 @@ final class LibraryStore {
     func toggleFavorite(_ id: String) {
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         tracks[i].isFavorite.toggle()
+        // sortedTracks 是 recomputeAll 时的拷贝，不同步这一份 favorites 就不会变。
+        if let j = sortedTracks.firstIndex(where: { $0.id == id }) {
+            sortedTracks[j].isFavorite = tracks[i].isFavorite
+        }
         favorites = sortedTracks.filter(\.isFavorite)
         save()
     }
