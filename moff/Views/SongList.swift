@@ -57,7 +57,6 @@ struct SongRow: View {
     var isPlaying = false
     var isOpen = false
     var action: SwipeAction = .favorite
-    var dimmed = false
     var selection: Binding<Set<String>>? = nil
     let onOpen: () -> Void
     let onClose: () -> Void
@@ -71,14 +70,11 @@ struct SongRow: View {
     /// 行本身是一个横向 ScrollView：竖向拖动交给外层列表滚动，横向拖动露出右侧 84 宽动作区。
     /// 编辑模式不用横向 ScrollView，直接放内容（选择圈 + 点按勾选）。
     var body: some View {
-        Group {
-            if selection != nil {
-                content
-            } else {
-                swipeable
-            }
+        if selection != nil {
+            content
+        } else {
+            swipeable
         }
-        .opacity(dimmed ? 0.5 : 1)
     }
 
     private var swipeable: some View {

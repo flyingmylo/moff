@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// 队列面板（原型 .sheet）：底部弹层，最高 76%；三段「正在播放 / 接下来 · n 首 / 已播放 · n 首（淡显）」；左滑移除；点行切歌。
+/// 队列面板（原型 .sheet）：底部弹层，最高 76%；整个队列按原始顺序平铺，当前曲高亮，打开时滚到当前曲；左滑移除；点行切歌。
 struct QueuePanelView: View {
     /// 关闭请求（点遮罩）。
     var dismiss: () -> Void
 
     @Environment(PlayerStore.self) private var player
     @State private var openedID: String?
+    @State private var scroll = ScrollPosition()   // 打开时滚到当前曲
 
     var body: some View {
         GeometryReader { geo in
@@ -52,36 +53,25 @@ struct QueuePanelView: View {
                             .foregroundStyle(Palette.label2)
                             .padding(.horizontal, 20)
                     } else {
-                        if let current = player.current {
-                            GroupHead("正在播放")
-                            row(current, index: player.currentIndex)
-                        }
-                        let upcoming = Array(player.queue[(player.currentIndex + 1)...])
-                        if !upcoming.isEmpty {
-                            GroupHead("接下来 · \(upcoming.count) 首")
-                            ForEach(Array(upcoming.enumerated()), id: \.element.id) { offset, track in
-                                row(track, index: player.currentIndex + 1 + offset, separator: offset > 0)
-                            }
-                        }
-                        let played = Array(player.queue[..<player.currentIndex])
-                        if !played.isEmpty {
-                            GroupHead("已播放 · \(played.count) 首")
-                            ForEach(Array(played.enumerated()), id: \.element.id) { offset, track in
-                                row(track, index: offset, separator: offset > 0, dimmed: true)
-                            }
+                        // 整个队列按原始顺序平铺，当前曲高亮。
+                        ForEach(Array(player.queue.enumerated()), id: \.element.id) { index, track in
+                            row(track, index: index, separator: index > 0)
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.bottom, 120)
             }
+            .scrollPosition($scroll)
             .scrollIndicators(.hidden)
+            .onAppear { if let id = player.current?.id { scroll.scrollTo(id: id, anchor: .top) } }
         }
     }
 
-    private func row(_ track: Track, index: Int, separator: Bool = false, dimmed: Bool = false) -> some View {
+    private func row(_ track: Track, index: Int, separator: Bool = false) -> some View {
         SongRow(track: track, thumb: index == player.currentIndex, separator: separator,
                 isPlaying: index == player.currentIndex,
-                isOpen: openedID == track.id, action: .remove, dimmed: dimmed,
+                isOpen: openedID == track.id, action: .remove,
                 onOpen: { openedID = track.id },
                 onClose: { if openedID == track.id { openedID = nil } },
                 onAction: { player.removeFromQueue(at: index) },
