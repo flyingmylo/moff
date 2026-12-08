@@ -12,6 +12,9 @@ struct PlayerView: View {
     /// 收起时整体移到屏外；1000 大于所有在售 iPhone 的屏高（最长 956）。
     private let hiddenOffset: CGFloat = 1000
     @State private var showQueue = false
+    @State private var queueDragY: CGFloat = 0   // 队列面板下拉位移：跟手、回弹、关闭滑出都改它
+    @State private var screenH: CGFloat = 0      // 整屏高度（含安全区）
+    @State private var queueClosing = false      // 关闭动画进行中，重复点遮罩不再次触发
     @State private var toast: String?   // 切换播放模式后的文案提示，1 秒后消失
 
     private var duration: Double { player.duration }
@@ -21,9 +24,21 @@ struct PlayerView: View {
         ZStack {
             playerPage
             if showQueue {
-                QueuePanelView { withAnimation(.easeOut(duration: 0.25)) { showQueue = false } }
+                // transition 只对被 if 插入的这一层生效，只负责滑入；关闭走 closeQueue，移除时不要动画。
+                Color.black.opacity(queueDim)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: closeQueue)
+                    .transition(.opacity)
+                QueuePanelView(maxHeight: panelH, dragY: $queueDragY, close: closeQueue)
+                    .transition(.move(edge: .bottom))
+                    // 关闭动画期间不再响应拖动 / 点击，否则面板会被拖回半路，动画结束时突然移除。
+                    .allowsHitTesting(!queueClosing)
             }
         }
+        // ZStack 本身只有安全区内的尺寸，加上下安全区才是整屏高度（面板高度的基准）。
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom
+        } action: { screenH = $0 }
         .offset(y: isPresented ? dragY : hiddenOffset)
         .allowsHitTesting(isPresented)
         .accessibilityHidden(!isPresented)
@@ -31,9 +46,15 @@ struct PlayerView: View {
             if !presented {
                 dragY = 0
                 showQueue = false
+                queueDragY = 0
             }
         }
     }
+
+    /// 队列面板高度 = 0.76 屏高（QueuePanelView 的上限），遮罩淡出和关闭滑出距离都用它。
+    private var panelH: CGFloat { screenH * 0.76 }
+    /// 遮罩随面板下拉变淡，面板滑出屏（位移 = panelH）时正好淡完。
+    private var queueDim: Double { 0.4 * (1 - min(queueDragY / max(panelH, 1), 1)) }
 
     private var playerPage: some View {
         ZStack {
@@ -55,6 +76,27 @@ struct PlayerView: View {
             .ignoresSafeArea(edges: .bottom)
         }
         .gesture(dismissDrag)
+    }
+
+    // MARK: 关闭队列面板：点遮罩或下拉超过阈值
+
+    /// 两步关闭：先把面板沿下拉位移滑出屏幕、遮罩随之淡出，完成后不复位动画直接移除。
+    /// 不靠移除 transition：从点击 / 拖动手势回调触发的移除动画真机上不生效（探针里用定时器触发却正常，原因未查明）；
+    /// 位移动画和播放页下滑收起是同一机制，真机已验证。
+    private func closeQueue() {
+        guard showQueue, !queueClosing else { return }
+        queueClosing = true
+        withAnimation(.easeInOut(duration: 0.3), completionCriteria: .logicallyComplete) {
+            queueDragY = panelH   // 刚好出屏就停，不在屏外空滑
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                showQueue = false
+                queueDragY = 0
+                queueClosing = false
+            }
+        }
     }
 
     // MARK: 下滑超过 110 收起，否则回弹（原型 .player 的拖动逻辑）

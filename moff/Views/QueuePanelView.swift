@@ -1,50 +1,33 @@
 import SwiftUI
 
-/// 队列面板（原型 .sheet）：底部弹层，最高 76%；整个队列按原始顺序平铺，当前曲高亮，打开时滚到当前曲；左滑移除；点行切歌。
+/// 队列面板（原型 .sheet）：底部弹层，最高 76%；整个队列按原始顺序平铺，当前曲高亮，打开时滚到当前曲；左滑移除；点行切歌；
+/// 下拉柄或标题超过 110 松手关闭，否则回弹。遮罩、滑入滑出动画和关闭流程在 PlayerView 里，本视图只有面板本身。
 struct QueuePanelView: View {
-    /// 关闭请求（点遮罩）。
-    var dismiss: () -> Void
+    /// 面板最高多少（0.76 屏高，PlayerView 算好传入，关闭滑出距离和遮罩淡出也用它）。
+    var maxHeight: CGFloat
+    /// 下拉位移，跟手 / 回弹在这里改；关闭时由 PlayerView 把它滑到屏外再移除。遮罩随它变淡，所以状态在 PlayerView。
+    @Binding var dragY: CGFloat
+    /// 关闭请求（下拉超过阈值时）。
+    var close: () -> Void
 
     @Environment(PlayerStore.self) private var player
     @State private var openedID: String?
     @State private var scroll = ScrollPosition()   // 打开时滚到当前曲
+    @State private var scrolled = false            // 列表滚离顶部（内容钻到标题下面）时才显示标题下的细线
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(0.4)
-                    .ignoresSafeArea()
-                    .onTapGesture(perform: dismiss)
-                    .transition(.opacity)
-                panel
-                    .frame(maxHeight: geo.size.height * 0.76)
-                    .background(Palette.bg)
-                    .overlay(alignment: .top) { Palette.sep.frame(height: 1) }
-                    .transition(.move(edge: .bottom))
-            }
-        }
-        .ignoresSafeArea()
+        panel
+            .frame(maxHeight: maxHeight)
+            .background(Palette.bg)
+            .overlay(alignment: .top) { Palette.sep.frame(height: 1) }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .offset(y: dragY)
+            .ignoresSafeArea()
     }
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Capsule()
-                .fill(Palette.label3)
-                .frame(width: 36, height: 5)
-                .padding(.top, 10)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(player.context)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.label)
-                Text("\(player.queue.count) 首")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.label2)
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 6)
-            .opacity(player.queue.isEmpty ? 0 : 1)
+            header
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if player.queue.isEmpty {
@@ -60,12 +43,62 @@ struct QueuePanelView: View {
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.bottom, 120)
+                .padding(.bottom, 34)   // 面板背景延伸到 Home 指示条下面，末尾留出指示条的高度
             }
             .scrollPosition($scroll)
             .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0 } action: { _, new in
+                scrolled = new
+            }
             .onAppear { if let id = player.current?.id { scroll.scrollTo(id: id, anchor: .top) } }
         }
+    }
+
+    // MARK: 顶部：柄 + 来源 / 首数，整块可下拉
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Capsule()
+                .fill(Palette.label3)
+                .frame(width: 36, height: 5)
+                .padding(.top, 10)
+                .padding(.bottom, 12)   // 标题上下各 12，在柄和分隔线之间垂直居中
+                .frame(maxWidth: .infinity)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(player.context)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.label)
+                Text("\(player.queue.count) 首")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.label2)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+            .opacity(player.queue.isEmpty ? 0 : 1)
+            // 通栏细线只在列表滚离顶部时出现（和导航栏一样），静止时靠留白区分。
+            Palette.sep.frame(height: 0.5).opacity(scrolled ? 1 : 0).animation(.easeOut(duration: 0.2), value: scrolled)
+        }
+        .contentShape(Rectangle())
+        .gesture(drag)
+    }
+
+    // MARK: 下拉超过 110 松手关闭，否则回弹（和播放页同一套参数）
+
+    private var drag: some Gesture {
+        // 面板会随手势移动，用屏幕坐标，避免局部坐标随 offset 改变而反向修正位移。
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { value in
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { dragY = max(0, value.translation.height) }
+            }
+            .onEnded { value in
+                if value.translation.height > 110 {
+                    close()
+                } else {
+                    withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34)) { dragY = 0 }
+                }
+            }
     }
 
     private func row(_ track: Track, index: Int, separator: Bool = false) -> some View {
