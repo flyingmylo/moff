@@ -86,6 +86,9 @@ struct PlayerView: View {
                 .font(.system(size: 12))
                 .tracking(0.24)
                 .foregroundStyle(Palette.mute)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .containerRelativeFrame(.horizontal) { length, _ in length * 0.84 }
         }
         .padding(.top, 8)
         .frame(height: 46, alignment: .top)
