@@ -191,9 +191,10 @@ struct ItemRow: View {
     }
 }
 
-/// 详情头（原型 .detail）：200 封面 + 两行标题 + 「歌手 · n 首」。
+/// 详情头（原型 .detail）：200 封面 + 两行标题 + 「歌手 · n 首」+「播放全部」（居中，点击区 44 高，专辑为空时禁用）。
 struct DetailHeader: View {
     let album: Album
+    let onPlayAll: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -207,6 +208,18 @@ struct DetailHeader: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.label2)
                 .padding(.top, 6)
+            Button(action: onPlayAll) {
+                HStack(spacing: 6) {
+                    IconView(icon: .play, size: 14)
+                    Text("播放全部")
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.accent)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(album.tracks.isEmpty)
         }
         .padding(.top, 10)
         .padding(.horizontal, 24)
@@ -455,7 +468,8 @@ struct AlbumPage: View {
 
     var body: some View {
         let album = library.album(named: name) ?? Album(name: name, artist: "", tracks: [])
-        return PageScaffold(title: name, largeTitle: false, header: { DetailHeader(album: album) }) {
+        return PageScaffold(title: name, largeTitle: false,
+                            header: { DetailHeader(album: album, onPlayAll: { onTap(0, album.tracks) }) }) {
             SongList(tracks: album.tracks, onTap: onTap)
         }
     }
