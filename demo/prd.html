@@ -69,7 +69,6 @@ a{color:inherit}
 /* 封面（真实图；加载失败回落到色块 + 字母） */
 .cover{position:relative;overflow:hidden;display:grid;place-items:center;flex:none;border-radius:2px}
 .artwork{width:100%;aspect-ratio:1;margin:16px 0 0;cursor:grab;border-radius:0}
-.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
 .cover span{font:600 13px var(--serif);color:rgba(255,255,255,.88);letter-spacing:.02em}
 .cover.lg span{font-size:44px}
 .thumb{width:44px;height:44px;margin-right:12px}
@@ -301,6 +300,7 @@ html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-col
       <button data-appearance="dark" aria-pressed="false">暗</button>
     </div>
   </div>
+  <p style="margin:0 0 12px;max-width:1000px;font:12px/1.5 var(--sans);color:var(--mute)">v1 设计稿，2026-12-07 完成后冻结。Moff 之后转为上架 + 开源，变更见 <code>doc/roadmap.md</code>；与代码不一致处以代码为准。</p>
 
   <!-- ================= 原型 ================= -->
   <div class="stage" id="stage">
@@ -394,7 +394,7 @@ html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-col
   <!-- ================= PRD ================= -->
   <main class="prd" id="prd">
     <h1>Moff · 产品需求文档</h1>
-    <p class="lead">离线、本地、不登录的音乐播放器。只为一个人做。本页随原型同步更新；原型中的示例数据是虚构的，只用来验证布局（长曲名、无标签文件）。示例封面取自 iTunes Search API 的真实专辑图，仅用于原型。</p>
+    <p class="lead">离线、本地、不登录的音乐播放器。只为一个人做。本页随原型同步更新；原型中的示例数据是虚构的，只用来验证布局（长曲名、无标签文件）。示例封面用色块加缩写占位。</p>
     <nav class="toc"><a href="#def">1 定义</a><a href="#scope">2 范围</a><a href="#decisions">3 已定决策</a><a href="#visual">4 视觉规范</a><a href="#pages">5 页面清单</a><a href="#model">6 数据模型</a><a href="#plan">7 实施顺序</a><a href="#open">8 已采纳的取舍</a></nav>
 
     <h2 id="def">1. 定义</h2>
@@ -520,7 +520,7 @@ html[data-appearance="dark"] .pk-row.sel .pk-check{background:#0A84FF;border-col
       <li>播放页封面 84% 宽、贴在来源行下，曲名紧跟封面；多余空白放在歌手行与进度线之间（约 130pt），进度与两行控制贴底。</li>
       <li>所有推入的页面（列表、专辑、歌手）都用衬线大标题 + 统计，大标题随内容滚走后才出现 SF Pro 内联标题；返回标签 = 上一页的标题。</li>
       <li>进度线的圆点只在拖动时出现。</li>
-      <li>示例封面是真实专辑图（iTunes），App 里的封面来自文件内嵌或同目录图片，呈现效果以真机为准。</li>
+      <li>示例封面是色块占位；App 里的封面来自文件内嵌或同目录图片，呈现效果以真机为准。</li>
       <li>多歌手标签（如「马友友, Ennio Morricone」）按原字符串整体归为一个歌手，不拆分。</li>
     </ul>
   </main>
@@ -591,9 +591,8 @@ const sortedTracks=()=>[...TRACKS].sort((a,b)=>byTitle(a.title,b.title));
 const recentTracks=()=>TRACKS.filter(t=>t.last).sort((a,b)=>b.last-a.last);
 
 /* ---------- 封面 ---------- */
-const IMG='onerror="this.style.display=\'none\';this.dataset.bad=1" onload="this.dataset.bad=\'\';this.style.display=\'\'"';
-const coverHTML=(k,cls='')=>`<div class="cover ${cls}" style="background:${ALBUMS[k][1]}"><span>${esc(ALBUMS[k][2])}</span><img src="covers/${k}.jpg" alt="" loading="lazy" ${IMG}></div>`;
-function setCover(elm,k){const a=ALBUMS[k],img=$('img',elm),src=`covers/${k}.jpg`;elm.style.background=a[1];$('span',elm).textContent=a[2];if(img.getAttribute('src')===src&&img.dataset.bad)return;img.style.display='';img.src=src}
+const coverHTML=(k,cls='')=>`<div class="cover ${cls}" style="background:${ALBUMS[k][1]}"><span>${esc(ALBUMS[k][2])}</span></div>`;
+function setCover(elm,k){const a=ALBUMS[k];elm.style.background=a[1];$('span',elm).textContent=a[2]}
 
 /* ---------- 页面 ---------- */
 // 大标题在内容里随滚动上移，内联标题只在大标题滚出导航栏后出现；返回标签由 push() 按上一页标题填
@@ -605,7 +604,7 @@ const page=(title,body,meta='',large=true)=>{
 };
 const navHead=(k,n,v)=>`<button class="row" data-nav="${k}"><span>${n}</span><span class="value">${v}</span><span class="chev">${I.chevR}</span></button>`;
 const songRow=(t,thumb=true,act='fav')=>{const b=act==='remove'?`<button data-remove="${t.id}" aria-label="从队列移除">${I.remove}<span>移除</span></button>`:`<button data-fav="${t.id}" aria-label="收藏">${t.fav?I.heartFill:I.heart}<span>${t.fav?'取消收藏':'收藏'}</span></button>`;return `<div class="song-row" data-id="${t.id}"><div class="swipe-action">${b}</div><div class="song-content">${thumb?coverHTML(t.akey,'thumb'):''}<div class="t-main"><div class="t-title">${esc(t.title)}</div><div class="t-sub">${esc(t.artist)} · ${esc(t.album)}</div></div><span class="song-dur">${fmt(t.dur)}</span></div></div>`};
-const cell=(k,nav)=>{const a=ALBUMS[k];const artist=TRACKS.find(t=>t.akey===k).artist;return `<div class="cell" role="button" ${nav}><div class="cover" style="background:${a[1]}"><span>${esc(a[2])}</span><img src="covers/${k}.jpg" alt="" loading="lazy" ${IMG}></div><div class="cell-title">${esc(a[0])}</div><div class="cell-sub">${esc(artist)}</div></div>`};
+const cell=(k,nav)=>{const a=ALBUMS[k];const artist=TRACKS.find(t=>t.akey===k).artist;return `<div class="cell" role="button" ${nav}><div class="cover" style="background:${a[1]}"><span>${esc(a[2])}</span></div><div class="cell-title">${esc(a[0])}</div><div class="cell-sub">${esc(artist)}</div></div>`};
 const item=(inner,nav)=>`<div class="item" role="button" ${nav}>${inner}<span class="chev">${I.chevR}</span></div>`;
 
 function libraryPage(){
@@ -658,7 +657,7 @@ function albumsPage(){
 }
 function albumPage(k){
   const ts=albumTracks(k),a=ALBUMS[k];
-  const p=page(a[0],`<div class="detail"><div class="cover" style="background:${a[1]}"><span>${esc(a[2])}</span><img src="covers/${k}.jpg" alt="" ${IMG}></div><h2>${esc(a[0])}</h2><div class="sub">${esc(ts[0].artist)} · ${ts.length} 首</div></div><div class="list">${ts.map(t=>songRow(t,false)).join('')}</div>`,'',false);
+  const p=page(a[0],`<div class="detail"><div class="cover" style="background:${a[1]}"><span>${esc(a[2])}</span></div><h2>${esc(a[0])}</h2><div class="sub">${esc(ts[0].artist)} · ${ts.length} 首</div></div><div class="list">${ts.map(t=>songRow(t,false)).join('')}</div>`,'',false);
   p._list=ts;p._title=a[0];return p;
 }
 function artistPage(n){
