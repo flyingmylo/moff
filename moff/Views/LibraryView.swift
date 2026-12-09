@@ -54,19 +54,22 @@ struct LibraryView: View {
     // MARK: - 根页面
 
     private var root: some View {
-        ZStack(alignment: .top) {
-            Palette.bg.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    rootBar
-                    LargeTitle(title: "曲库", meta: library.tracks.isEmpty ? "" : Format.total(library.tracks))
-                    recentSection
-                    if library.tracks.isEmpty { emptyState } else { entryRows }
+        // 内容滚到状态栏下面（ZStack 忽略顶部安全区），顶栏高度 = 安全区顶 + 44。GeometryReader 自己不能忽略安全区，否则读到的 safeAreaInsets 是 0。
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                Palette.bg.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        rootBar(statusBar: geo.safeAreaInsets.top)
+                        LargeTitle(title: "曲库", meta: library.tracks.isEmpty ? "" : Format.total(library.tracks))
+                        recentSection
+                        if library.tracks.isEmpty { emptyState } else { entryRows }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentMargins(.bottom, player.current == nil ? 0 : MiniPlayerView.height, for: .scrollContent)
             }
             .ignoresSafeArea(edges: .top)
-            .contentMargins(.bottom, player.current == nil ? 0 : MiniPlayerView.height, for: .scrollContent)
         }
         // 根页面自绘页头，导航栏隐藏；标题仍要设，推入页的返回键文字取自它。
         .navigationTitle("曲库")
@@ -74,8 +77,8 @@ struct LibraryView: View {
         .toolbarVisibility(.hidden, for: .navigationBar)
     }
 
-    /// 顶栏 106 高（62 的状态栏 + 44 的玻璃圆，和系统导航栏几何一致），两个 44 玻璃圆按钮底对齐、间隔 8。玻璃圆用 glassEffect 手动画：系统 .glass 按钮样式会在 44 的 label 外再撑出 68×58。搜索页是后续阶段，先只显示图标。
-    private var rootBar: some View {
+    /// 顶栏 = 状态栏高度 + 44 的玻璃圆，和系统导航栏几何一致。两个 44 玻璃圆按钮底对齐、间隔 8。玻璃圆用 glassEffect 手动画：系统 .glass 按钮样式会在 44 的 label 外再撑出 68×58。
+    private func rootBar(statusBar: CGFloat) -> some View {
         HStack(spacing: 8) {
             Spacer()
             Button { path.append(.search) } label: {
@@ -94,7 +97,7 @@ struct LibraryView: View {
             .foregroundStyle(Palette.label)
         }
         .padding(.horizontal, 10)
-        .frame(height: 106, alignment: .bottom)
+        .frame(height: statusBar + 44, alignment: .bottom)
     }
 
     @ViewBuilder private var recentSection: some View {
@@ -151,7 +154,7 @@ struct LibraryView: View {
     private var importFeedback: some View {
         ZStack(alignment: .top) {
             ImportToast(onTapFailures: { showFailures = true })
-                // 导航栏 44 + 8。overlay 从安全区顶起算，根页顶栏和系统导航栏一样是 62 + 44。
+                // 导航栏 44 + 8。overlay 从安全区顶起算，根页顶栏和系统导航栏一样是状态栏 + 44。
                 .padding(.top, 52)
             if showFailures, let summary = library.summary { summaryCard(summary) }
         }
