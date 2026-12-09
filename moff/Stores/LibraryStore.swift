@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// 曲库：内存中的 [Track] 与 library.json 的读写、派生分组、导入流程（HANDOFF §3.4 / §7 第 2、3 步）。
 @MainActor
@@ -18,12 +19,23 @@ final class LibraryStore {
     /// 歌手按 artist 字段分组，多歌手标签整体算一个。
     private(set) var artists: [Artist] = []
 
-    private let fileURL = URL.applicationSupportDirectory.appending(path: "library.json")
+    /// Application Support 根目录：不存在就建，并设为不备份（library.json 与 Artwork/ 都在里面，继承这个标记）。
+    /// 换机恢复备份后是空曲库，而不是一堆记录在、文件不在的歌（doc/roadmap.md §2）。
+    private static let supportDirectory = makeSupportDirectory()
+    private let fileURL = LibraryStore.supportDirectory.appending(path: "library.json")
+
+    private static func makeSupportDirectory() -> URL {
+        var dir = URL.applicationSupportDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        return dir
+    }
 
     init() {
         tracks = Self.load(from: fileURL) ?? []
         recomputeAll()
-        Task { await backfillMetadata() }
     }
 
     // MARK: - 派生
@@ -179,33 +191,11 @@ final class LibraryStore {
 
     static let musicDirectory = MusicImporter.musicDirectory()
 
-    // MARK: - 元数据补读
-
-    /// 第 2 步导入的记录没读标签（duration 为 0），启动时补读一次。
-    private func backfillMetadata() async {
-        let pending = tracks.filter { $0.duration == 0 }
-        var changed = false
-        for track in pending {
-            let meta = await MetadataReader.read(url: track.url, fileName: (track.path as NSString).lastPathComponent)
-            guard let i = tracks.firstIndex(where: { $0.id == track.id }) else { continue }
-            tracks[i].title = meta.title
-            tracks[i].artist = meta.artist
-            tracks[i].album = meta.album
-            tracks[i].trackNumber = meta.trackNumber
-            tracks[i].duration = meta.duration
-            tracks[i].artwork = meta.artwork
-            changed = true
-        }
-        if changed {
-            recomputeAll()
-            save()
-        }
-    }
-
     // MARK: - 持久化
 
     /// 写盘放到后台，前一次写完再写下一次（后写的总是最新的快照）。
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Moff", category: "LibraryStore")
 
     private func save() {
         let snapshot = tracks
@@ -214,13 +204,12 @@ final class LibraryStore {
         saveTask = Task.detached {
             await previous?.value
             do {
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                 try encoder.encode(snapshot).write(to: url, options: .atomic)
             } catch {
-                print("library.json 写入失败: \(error)")
+                Self.logger.error("library.json 写入失败: \(String(describing: error), privacy: .public)")
             }
         }
     }
