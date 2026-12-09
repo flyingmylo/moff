@@ -25,7 +25,7 @@ final class NowPlayingCoordinator {
     init() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default)
-        Task { _ = try? await session.activate(options: []) }
+        Task { await Self.activateSession() }
 
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [self] _ in dispatch { $0.onPlay() }; return .success }
@@ -40,13 +40,23 @@ final class NowPlayingCoordinator {
             return .success
         }
 
-        // iOS 27 的新会话通知：被系统中断时会话变为非活跃；之后系统给出是否建议恢复的通知。
-        observers.append(NotificationCenter.default.addObserver(of: AVAudioSession.self, for: .didBecomeInactive) { [weak self] message in
-            self?.handleDeactivation(message.deactivationResult)
-        })
-        observers.append(NotificationCenter.default.addObserver(of: AVAudioSession.self, for: .resumptionRecommendation) { [weak self] message in
-            self?.handleResumption(message.recommendation)
-        })
+        // 中断（来电、其他 App 占用音频）：iOS 27 用新会话通知（会话变为非活跃 + 系统给出恢复建议），
+        // iOS 26 用旧的 interruptionNotification。两条路都走下面的 interruptionBegan / interruptionEnded。
+        if #available(iOS 27, *) {
+            observers.append(NotificationCenter.default.addObserver(of: AVAudioSession.self, for: .didBecomeInactive) { [weak self] message in
+                guard case .systemInterruption = message.deactivationResult else { return }
+                self?.interruptionBegan()
+            })
+            observers.append(NotificationCenter.default.addObserver(of: AVAudioSession.self, for: .resumptionRecommendation) { [weak self] message in
+                self?.interruptionEnded(shouldResume: message.recommendation == .shouldResume)
+            })
+        } else {
+            Task { [weak self] in
+                for await note in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification) {
+                    self?.handleLegacyInterruption(note.userInfo)
+                }
+            }
+        }
         Task { [weak self] in
             for await note in NotificationCenter.default.notifications(named: AVAudioSession.routeChangeNotification) {
                 guard let self, note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { continue }
@@ -84,20 +94,44 @@ final class NowPlayingCoordinator {
         Task { @MainActor in action(self) }
     }
 
-    /// 系统中断（来电、其他 App 占用音频等）：记住是否在播，然后暂停。自己从不停用会话，appDeactivated 忽略。
-    private func handleDeactivation(_ result: AVAudioSession.DeactivationResult) {
-        guard case .systemInterruption = result else { return }
+    /// 系统中断（来电、其他 App 占用音频等）：记住是否在播，然后暂停。自己从不停用会话。
+    private func interruptionBegan() {
         resumeAfterInterruption = isPlaying
         onPause()
     }
 
     /// 系统建议恢复且中断前正在播才恢复。
-    private func handleResumption(_ recommendation: AVAudioSession.ResumptionRecommendation) {
-        guard recommendation == .shouldResume, resumeAfterInterruption else { return }
+    private func interruptionEnded(shouldResume: Bool) {
+        guard shouldResume, resumeAfterInterruption else { return }
         resumeAfterInterruption = false
         Task {
-            _ = try? await AVAudioSession.sharedInstance().activate(options: [])
+            await Self.activateSession()
             onPlay()
+        }
+    }
+
+    /// 激活会话：iOS 27 的 activate(options:)，iOS 26 用 setActive。
+    private static func activateSession() async {
+        if #available(iOS 27, *) {
+            _ = try? await AVAudioSession.sharedInstance().activate(options: [])
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(true, options: [])
+        }
+    }
+
+    /// iOS 26 的旧中断通知：began 暂停并记住；ended 带 shouldResume 才恢复。两把 key 在 iOS 27 已废弃，只在 #available 的 else 分支调。
+    @available(iOS, deprecated: 27.0)
+    private func handleLegacyInterruption(_ userInfo: [AnyHashable: Any]?) {
+        guard let raw = userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        switch type {
+        case .began:
+            interruptionBegan()
+        case .ended:
+            let options = AVAudioSession.InterruptionOptions(rawValue: userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            interruptionEnded(shouldResume: options.contains(.shouldResume))
+        @unknown default:
+            break
         }
     }
 
