@@ -1,0 +1,42 @@
+Moff 源码公开许可 1.0（Moff Source-Available License 1.0）
+版权所有 © 2026 Mylo（https://github.com/flyingmylo）
+
+任何获得本软件（含源码与编译产物）副本的人，只要遵守以下条款，即获得授权：
+
+允许
+  · 查看、学习、运行本软件
+  · 为自己使用而修改本软件
+  · 在 GitHub 等平台上 fork、分发本软件的源码及其修改版，须附带本许可与版权声明
+
+禁止
+  · 未经版权所有人事先书面许可，在任何应用商店、应用市场或其他软件分发平台
+    （包括 Apple App Store、Google Play 及同类平台）发布基于本软件或其修改版的 app
+  · 将本软件或其修改版用于任何商业目的，包括但不限于销售、付费下载、内置广告、
+    作为付费产品或服务的一部分提供
+  · 将「Moff」名称、本项目图标与标识用作衍生产品的名称、图标或标识
+
+申请书面许可：通过 GitHub 联系版权所有人。
+
+其他
+  · 本软件按「现状」提供，不附带任何明示或暗示的担保；版权所有人不对本软件
+    造成的任何损失负责。
+  · 本许可不是 OSI 认证的开源协议。
+
+--------------------------------------------------------------------------------
+English summary（与上文不一致时以中文为准）
+
+You may view, study, run, and modify this software for your own use, and fork or
+redistribute its source code (with modifications) on platforms such as GitHub, as
+long as this license and the copyright notice are kept.
+
+You may NOT, without prior written permission from the copyright holder, publish
+an app based on this software or a modified version of it on any app store or
+marketplace (including Apple App Store, Google Play, and similar platforms), and
+you may NOT use the "Moff" name or this project's icon and branding for a
+derivative product.
+
+You may NOT use this software or a modified version of it for any commercial
+purpose, including but not limited to selling it, paid downloads, ad-supported
+distribution, or bundling it in a paid product or service.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.

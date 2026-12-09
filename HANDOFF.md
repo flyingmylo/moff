@@ -2,14 +2,15 @@
 
 > 写于 2026-12-07，供新会话接手。本文档是上一会话（需求澄清 → 技术方案 → 设计原型 → 工程创建）的完整结论记录。
 > 2026-12-07 23:15 更新：§7 六步已全部完成并在真机验收，§0 / §6 / §7 / §8 / §11 / §12 按现状重写。
-> 新会话请先通读本文，再看原型 `demo/prd.html`（项目根目录下），然后从 §8「下一步」开始。
+> 2026-12-09 更新：目标改为 **上架 App Store + 仓库公开**，本文档按新前提脱敏（不再记录本机绝对路径与设备标识）；上架前的决定与待办统一记在 `doc/roadmap.md`，与本文冲突时以它为准。
+> 新会话请先通读本文，再看 `doc/roadmap.md`，再看原型 `demo/prd.html`（项目根目录下，已冻结为 v1 设计稿）。
 
 ## 0. 一分钟摘要
 
-- **目标**：做一个**只给用户自己用**的 iOS 离线音乐播放器，装到用户的 iPhone 17 Pro Max（iOS 27.0）上。不上架、不登录、无服务端。
-- **状态**：§7 六步全部完成并真机验收通过（2026-12-07），App 已装在用户 iPhone 上自用。26 个提交。
-- **下一步**：首次播放长停顿已抓到 LLDB 内部暂停证据；有线对照明显改善，用户同意暂停排查，只保留列表按需布局和下标检查（见 §13）；推送与可选项见 §8。
-- **设计基线**：`demo/prd.html`（项目根目录下，单文件 HTML，含可交互原型 + PRD；原在 `/Users/Mylo/supernova/moff/demo/`，2026-12-07 已整体移入）。用户已接受此基线，**不要再主动做结构性重设计**（见 §2 教训）。
+- **目标**：iOS 离线音乐播放器，不登录、无服务端。v1 已完成并真机验收（2026-12-07）；2026-12-09 起目标扩展为 **上架 App Store + 仓库公开**（源码以 source-available 协议公开，见 `LICENSE`）。
+- **状态**：§7 六步全部完成并真机验收通过；上架前清单与顺序见 `doc/roadmap.md` §3 / §6。
+- **下一步**：按 `doc/roadmap.md` §6 顺序推进。首次播放长停顿已抓到 LLDB 内部暂停证据；有线对照明显改善，用户同意暂停排查，只保留列表按需布局和下标检查（见 §13）。
+- **设计基线**：`demo/prd.html`（项目根目录下，单文件 HTML，含可交互原型 + PRD；2026-12-09 冻结为 v1 设计稿，与 App 现状不一致处以后续决定为准）。用户已接受此基线，**不要再主动做结构性重设计**（见 §2 教训）。
 
 ## 1. 用户画像与协作规则（最重要，先读）
 
@@ -33,7 +34,7 @@
 - 做：从系统「文件」App 导入本地音乐（App 内 `.fileImporter`，可选文件或文件夹）；播放/暂停/上下首/进度拖动；后台播放、锁屏与控制中心控制；按歌曲/歌手/专辑浏览 + 基础搜索；最近播放、收藏；播放队列面板。
 - 不做：登录、服务端、在线流媒体；加密格式（.ncm/.qmc）；APE 等小众格式；歌词、均衡器、可视化；iPad 专项适配；Android；**歌单**（用户明确 v1 只做"队列面板"，歌单留到 v1.5 再议）；**直拖通道**（UIFileSharingEnabled 那套）用户选择"先不做"。
 - 支持格式：MP3 / M4A(AAC) / WAV / FLAC。
-- 分发：仅自用，免费 Apple ID 自签（用户已知并接受：**每 7 天过期需连 Mac 重装，数据不丢；每设备最多 3 个自签 App；每 7 天最多注册 10 个 App ID**）。
+- 分发：App Store 上架（2026-12-09 定，原为仅自用、免费 Apple ID 自签）。商店元数据与账号事项见 `doc/roadmap.md` §3.5。
 
 ### 3.2 命名
 - 工程名 / Product Name：`moff`；Bundle ID：`com.mylo.moff`（曾考虑 com.moff.moff，最终定此）；显示名（`INFOPLIST_KEY_CFBundleDisplayName`）：`Moff`——2026-12-08 用户定：iOS 主屏幕与设置里显示 Moff，App 内文案与文档统一写 Moff，工程名 / Bundle ID 不动。**定了别改**：改 Bundle ID 等于另一个 App，数据不跟随。
@@ -45,12 +46,12 @@
   - **Stores**（`@MainActor @Observable`）：`LibraryStore`（曲库/收藏/最近/导入调度）、`PlayerStore`（封装单个 `AVPlayer`、自管播放队列、进度）
   - **Services**：`MetadataReader`（读标签/时长/封面）、`FileHasher`（流式 SHA-256）、`NowPlayingCoordinator`（`AVAudioSession`、中断/拔耳机、锁屏与控制中心）
 - 关键决策：单个 `AVPlayer` + 自管队列（不用 AVQueuePlayer / AVAudioEngine）；曲库存 **JSON**（Codable，原子写），不用 SwiftData；`Track.id` = 文件内容 SHA-256（去重；改名/移动后收藏与播放次数不丢；仅新增或变化时才哈希）；元数据按 `commonKey` 取；入库时用 ImageIO 降采样出缩略图，列表只加载缩略图；锁屏手动接 `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`（备选 `MPNowPlayingSession.automaticallyPublishesNowPlayingInfo`）；阻塞操作用 `@concurrent` / `Task.detached`。
-- 部署目标 **iOS 27.0**，**iPhone only**（device family 1）。
+- 部署目标 **iOS 26.0**（2026-12-09 从 27.0 降下来：液态玻璃是 iOS 26 API，唯一的 iOS 27 依赖是 `AVAudioSession` 的中断通知，已做 `#available` 回退），**iPhone only**（device family 1）。
 
 ### 3.4 数据与存储
 - `Track` 字段：`id, path(相对 Documents), title, artist, album, trackNumber?, duration, artwork?, bytes, modifiedAt, isMissing=false, isFavorite=false, playCount=0, lastPlayedAt?`。
 - 歌手/专辑由 `[Track]` 分组算出；多歌手标签（如 "马友友,Ennio Morricone,Roma Sinfonietta"）**整体归为一个歌手，不拆分**；最近播放按 `lastPlayedAt` 倒序；收藏页按曲名排序（已定：Track 只存 `isFavorite`，不记收藏时间）；搜索用 `localizedStandardContains`；排序键剥离开头标点后 `localeCompare`（原型做法）；缺标签回退：文件名 / "未知歌手" / "未知专辑"。
-- 存储布局：`Documents/Music/`（音频，设为不备份到 iCloud）；`Application Support/library.json`；`Application Support/Artwork/`（封面原图 + 缩略图，按图片内容哈希去重）。
+- 存储布局：`Documents/Music/`（音频）；`Application Support/library.json`；`Application Support/Artwork/`（封面原图，按图片内容哈希去重，缩略图在内存里降采样）。三个位置都设了 `isExcludedFromBackup`（2026-12-09 起 Application Support 根目录整个排除），恢复备份 = 空曲库。
 - 导入：拷入 `Documents/Music/` 并保留文件夹层级；重复 = 内容哈希相同则跳过并计数；支持一次选多个文件或整个文件夹。
 
 ### 3.5 设计系统（基线数值，来自原型）
@@ -69,27 +70,26 @@
   - 迷你播放器：底部 94px（含 34px 安全区），40px 小封面 + 衬线曲名 + 歌手 + 上一首/播放暂停/下一首，顶边 1pt accent 进度线；点其余区域进入播放页；无当前曲时隐藏。
   - 播放页：全屏覆盖，顶部收起柄 + "正在播放 · 来源"，**下滑 >110px 收起**；封面宽 84% 居中（原型坐标：封面 y 129–499，曲名 525–581，进度 711–763，主控制 781–845，次级 869–905，屏高 956）；曲名衬线 22/28 两行省略，紧贴封面；歌手 · 专辑 15 次级灰；细进度线 2px 胶囊（两端半圆；按下 0.2 s 过渡加粗到 4px、圆点 10→14px 并显示，松手 seek 后回弹，时间文字不动），左右时间；主控制一行 ⏮ ⏯ ⏭ 线性图标；次级一行 播放模式 / 队列 / 收藏（模式按钮点一下按 列表循环 → 随机循环 → 单曲循环 切换，图标上方出 1 秒文案；已收藏标 accent）。
   - 队列面板：底部弹层，最高 76%，打开时面板从底部滑入、遮罩淡入（遮罩与 transition 在 PlayerView，QueuePanelView 只有面板）；点遮罩关闭；下拉柄或标题超过 110 松手关闭、否则回弹，列表滚到顶后继续向下拖同样接管为面板下拉（2026-12-09 补：列表区并挂 DragGesture，顶部越界回弹在内容上用 visualEffect 抵消、手势中不禁滚，内容不超高时 basedOnSize 不回弹，惯性滚到顶视觉上无回弹感）；关闭走两步：先把下拉位移滑出屏幕、遮罩随之变淡（easeInOut 0.3），完成后无动画移除——从点击/拖动手势回调触发的移除 transition 真机上不生效（探针里定时触发却正常，原因未查），位移动画与播放页下滑收起同一机制，关闭期间面板不响应触摸；面板高度 = 0.76 × 整屏高（含安全区，PlayerView 量），关闭滑出距离和遮罩淡出都以它为准；柄下 / 标题下各 12，标题下 0.5pt 通栏细线仅列表滚离顶部时显示（onScrollGeometryChange）；列表底部留 34 给 Home 指示条；整个队列按原始顺序平铺、当前曲仅曲名 accent 高亮（无封面）、不分组，打开时滚到当前曲；行可左滑「移除」（只动队列不动曲库；移除当前曲则切下一首）；点行切歌；队列始终按来源顺序显示、随机不重排（播放顺序在 PlayerStore 里另存，面板按 id 高亮当前曲）；拖动排序不做。
-  - 设置页（2026-12-09 最小版：只有「导入音乐」一行，`Views/LibraryPages.swift` SettingsPage；关于 Moff / 版本 / 签名 7 天到期提示 / 清理缺失文件记录后续加）。搜索页也是后续阶段（PRD 标 v2 = 后续阶段，不是不做）。
+  - 设置页（2026-12-09 最小版：只有「导入音乐」一行，`Views/LibraryPages.swift` SettingsPage；目标结构见 `doc/roadmap.md` §4）。搜索页也是后续阶段（PRD 标 v2 = 后续阶段，不是不做）。
   - 导入流程：入口 = 齿轮 → 设置 → 导入音乐，或空曲库页中央「还没有音乐」+「从「文件」导入」+ 小字「支持 MP3 / M4A / WAV / FLAC」→ 系统选择器（多选，选文件夹 = 整个）→ 顶部导航栏下方液态玻璃胶囊（`Views/ImportToast.swift`，盖在导航栈上每页可见，不跳页；2026-12-09 改，原为曲库页大标题下进度行 + 完成弹卡）「正在导入 23 / 128」+ accent 细进度线，期间可操作，每首入库即出现 → 完成后胶囊变「导入完成 · 已添加 n · 跳过 n（重复）· 失败 n」，无失败 3 秒自动消失，有失败停住、点按弹明细卡列原因。
   - 不做：自创手势、长按快进、摇一摇、可视化、封面取色/模糊背景。
 - 原型里的示例曲库（20 首虚构数据）仅供演示，不属于 App 资源；封面用色块占位（示例封面图已移除，原型已冻结为 v1 设计稿）。
 
 ## 4. 设计原型与 PRD
 
-- 文件：`/Users/Mylo/Desktop/playground/moff/demo/prd.html`（单文件 vanilla HTML/CSS/JS，零依赖）。Mac 上双击或 `open` 即可；顶部可切换 原型 / PRD 与 明 / 暗。
+- 文件：`demo/prd.html`（项目根目录下，单文件 vanilla HTML/CSS/JS，零依赖；2026-12-09 冻结为 v1 设计稿，示例封面改为色块占位）。Mac 上双击或 `open` 即可；顶部可切换 原型 / PRD 与 明 / 暗。
 - 手机上看：在 `demo/` 目录起 `python3 -m http.server 8000`，iPhone 同一 Wi‑Fi 下 Safari 访问 `http://<Mac IP>:8000/prd.html`。
 - PRD 页含 8 节：定义、范围、已定决策、视觉规范、页面清单（v1/v2 标注）、数据模型、实施顺序、待定与取舍。以本文档为准，原型仅作视觉与交互参照。
-- 演示用 HTTP 服务曾跑在 `127.0.0.1:8765`（`python3 -m http.server` 于 demo 目录），新会话需要时自行重启。
-- `/Users/Mylo/supernova/moff-prototype/`（Moff.html、app.js 等）**不是本会话产物、与本项目无关**，勿混用。
+- 原型与 App 现状不一致的地方（右上角「…」菜单已改为齿轮、导入进度改为顶部胶囊、队列面板不分组）以后续决定为准。
 
 ## 5. 本机核查过的事实（2026-12-06 实测）
 
 ### 环境
 - macOS 26.6；Xcode 27.2（`xcrun --show-sdk-platform-version --sdk iphoneos` = 27.2；Swift 编译器 6.4.2，但新工程为 **Swift 5 语言模式**）。
-- **iOS 模拟器运行时未安装**（`xcrun simctl list runtimes` 为空）；真机开发不受影响。
-- iPhone 17 Pro Max，iOS **27.0** → 工程**部署目标必须手动改成 27.0**（SDK 默认 27.2 会装不上）。
+- iOS 27.2 模拟器运行时已安装（2026-12-09 核查；2026-12-06 时未安装）。
+- 真机 iOS 27.0。部署目标不能高于设备系统版本（SDK 默认 27.2 会装不上），现为 26.0。
 - 真机首次运行需：设置 → 隐私与安全性 → **开发者模式**；若提示不受信任的开发者：设置 → 通用 → VPN 与设备管理 → 信任。
-- 测试素材：`/Users/Mylo/supernova/Brian DePalma Suite：Death Theme from ＂The Untouchables＂ - 马友友,Ennio Morricone,Roma Sinfonietta.flac`（33.3 MB，同目录有同名 `.ncm`）。
+- 测试素材：任一带标签与内嵌封面的 FLAC 即可（下面的实测数据来自一张 33.3 MB 的原声带 FLAC，44.1 kHz 双声道）。
 
 ### AVFoundation 与 FLAC
 - `AVURLAsset.isPlayable` = true；`duration` = 190.43 s；音轨 `mediaSubType 'flac'`，44.1 kHz 双声道；`AVAudioFile(forReading:)` 可开。
@@ -115,23 +115,22 @@
 ### 性能参考（Mac 实测，CryptoKit SHA-256 + FileHandle 1 MiB 分块）
 - 33.3 MB 文件哈希 21–28 ms；读 `asset.metadata` 17 ms。iPhone 会慢一些，但仍应在后台任务执行。
 
-## 6. 当前工程状态（2026-12-07 23:15 核查）
+## 6. 当前工程状态（2026-12-09 核查）
 
-- 路径 `/Users/Mylo/Desktop/playground/moff`，分支 `main`，26 个提交（`65b4e6e` 模板 → `ccd9916`）。`.gitignore` 两行：`.DS_Store`、`xcuserdata/`。
-- 远程 `origin` = `git@github.com:flyingmylo/moff.git`，**走 SSH**（HTTPS 无凭据、`gh` 未登录）。远程停在 `8a81a2e`（第 2 步末），之后 14 个提交未推送。仓库含 `demo/covers` 17 张商业封面。
-- 工程配置：Bundle ID `com.mylo.moff`；`DEVELOPMENT_TEAM 2VJCCM4CK5`（Personal Team，签名 7 天过期）；部署目标 iOS 27.0；平台 `iphoneos iphonesimulator`；iPhone only；根目录 `Info.plist` 只含 `UIBackgroundModes = [audio]`，其余键由 `GENERATE_INFOPLIST_FILE` 生成。Xcode 弹「Inherit Development Team from Project Settings」推荐项可忽略。
-- 设备：真机 iPhone 17 Pro Max「Mylos iPhone」（UDID `00008150-000E213C14F3C01C`，iOS 27.0，开发者模式与信任已做完）；模拟器 iPhone 18 Pro Max（iOS 27.2）已装运行时。模拟器「文件 → 我的 iPhone」目录 = `~/Library/Developer/CoreSimulator/Devices/C70F38EE-7985-4FBA-9DEC-AB3B7B489AA8/data/Containers/Shared/AppGroup/606BCB67-606F-4806-B4D0-FF01D4C6C4AA/File Provider Storage/`，用 `cp -c` 推入 FLAC 测试文件（A/B 两张专辑）不占空间。
-- 源码 20 个文件约 2500 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、播放模式）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、ImportToast 导入胶囊、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
+- 仓库 `git@github.com:flyingmylo/moff.git`（**走 SSH**，HTTPS 无凭据、`gh` 未登录），分支 `main`，远程与本地同步。`.gitignore` 三行：`.DS_Store`、`xcuserdata/`、`build/`。`demo/covers` 的 17 张商业封面已用 `git filter-repo --invert-paths` 从全部历史中移除（公开仓库等于分发），远程仓库删掉重建后推送。
+- 工程配置：Bundle ID `com.mylo.moff`；`DEVELOPMENT_TEAM` 为 Personal Team（上架前换成付费 Team，见 roadmap §3.2）；部署目标 iOS 26.0；平台 `iphoneos iphonesimulator`；iPhone only；根目录 `Info.plist` 含 `UIBackgroundModes = [audio]` 与 `ITSAppUsesNonExemptEncryption = false`，其余键由 `GENERATE_INFOPLIST_FILE` 生成；macOS 模板遗留的 `ENABLE_APP_SANDBOX` 等三个设置已删；共享 scheme 在 `xcshareddata/xcschemes/`。Xcode 弹「Inherit Development Team from Project Settings」推荐项可忽略。
+- 设备：一台 iOS 27.0 真机（开发者模式与信任已做完）；模拟器有 iPhone 18 Pro Max（iOS 27.2，灵动岛，状态栏 62）和 iPhone 17e（刘海屏，状态栏 47，用来验证非灵动岛布局），UUID 用 `xcrun simctl list devices` 查。模拟器「文件 → 我的 iPhone」目录在 `~/Library/Developer/CoreSimulator/Devices/<UUID>/data/Containers/Shared/AppGroup/<ID>/File Provider Storage/`，可用 `cp -c` 推入 FLAC 测试文件（A/B 两张专辑）不占空间。
+- 源码 21 个 Swift 文件约 3000 行：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、播放模式）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑、PlayerView、MiniPlayerView、QueuePanelView、ImportToast 导入胶囊、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
 - 构建验证（两个目的地都要跑，模拟器目的地曾先暴露编译错误）：
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`
-  `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' CODE_SIGNING_ALLOWED=NO`
-- 已知缺口（用户已知，未排期）：① 附加 LLDB 时首次播放有明显卡顿，已抓到首次音频库加载触发的调试器内部暂停（见 §13）；② 根页面隐藏系统导航栏，无右滑返回（推入页是系统导航栏，有）；③ 设置页只有导入音乐，其余项未做；④ 中文字体回退苹方，衬线仅英文数字（New York）。
+  `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`
+- 已知缺口（用户已知，未排期）：① 附加 LLDB 时首次播放有明显卡顿，已抓到首次音频库加载触发的调试器内部暂停（见 §13）；② 根页面隐藏系统导航栏，无右滑返回（推入页是系统导航栏，有）；③ 设置页只有导入音乐，其余项见 roadmap §4；④ 中文字体回退苹方，衬线仅英文数字（New York）。
 - 提交习惯：中文提交信息，一步拆多个小提交，**每个提交前单独向用户确认**；用户回答常是「1」= 选推荐项。
 
 ## 7. 实施顺序（已确认，2026-12-07 六步全部完成）
 
 每步实际拆成 2–4 个小提交，`git log --oneline` 可对上步骤编号。下面保留原始定义作为验收基准。
-1. **里程碑 1 · 播放页最小版**：App 内置一首歌（可先用上面那首 FLAC 的片段或任意 MP3），`PlayerStore` + `AVPlayer` 播放/暂停/上下首/进度拖动；播放页 = 封面 + 曲名 + 歌手 + 细进度线 + 控制；手机上能出声。验收：真机运行、声音正常、播放页与原型一致。
+1. **里程碑 1 · 播放页最小版**：App 内置一首歌（可先用任意音频文件），`PlayerStore` + `AVPlayer` 播放/暂停/上下首/进度拖动；播放页 = 封面 + 曲名 + 歌手 + 细进度线 + 控制；手机上能出声。验收：真机运行、声音正常、播放页与原型一致。
 2. 哈希 / 导入 / `library.json`：`.fileImporter` 多选 → 拷入 `Documents/Music/` → SHA-256 → 去重 → 写 JSON；导入进度与完成胶囊按 §3.5。
 3. 元数据 + 曲库页：`MetadataReader` 读标签/时长/封面（按 `commonKey`），ImageIO 缩略图；曲库页（封面架 + 入口行）、歌曲/专辑/歌手/收藏页。
 4. 队列 + 进度 + 迷你播放器 + 队列面板。
@@ -141,16 +140,15 @@
 
 ## 8. 下一步（按优先级）
 
-1. **推送**：删除功能提交后推送（用户要求时）。
+1. **上架前清单**：按 `doc/roadmap.md` §6 的顺序推进（文档仓库 → 本地化 → 设置页 → 商店），每项的勾选状态记在 roadmap。
 2. **首次播放调试停顿**：LLDB 内部暂停已定位，有线对照明显改善，用户同意暂停排查（§13）。日常断点调试用有线；动画性能验收使用关闭 Debug executable 或从桌面冷启动的同一 Debug 包。
-3. 可选（用户提出再做）：设置页其余项（关于 / 版本 / 签名 7 天到期提示 / 清理缺失文件记录）；C 方案（暴露 App 的 Documents 给「文件」+ 启动扫描，不拷贝，foobar2000 主路径；纯增量约半天）；中文衬线字体。
-4. 自用期改动仍遵守：最小实现、小步提交、先确认再写。给用户的解释可用前端类比（`body` ≈ 纯 render，`@State` ≈ useState，`@Observable` + `.environment()` ≈ store/Context，`.task {}` ≈ useEffect，`Identifiable` ≈ key，`protocol` ≈ interface）。
+3. 可选（用户提出再做）：C 方案（暴露 App 的 Documents 给「文件」+ 启动扫描，不拷贝，foobar2000 主路径；纯增量约半天）；中文衬线字体。
+4. 改动仍遵守：最小实现、小步提交、先确认再写。给用户的解释可用前端类比（`body` ≈ 纯 render，`@State` ≈ useState，`@Observable` + `.environment()` ≈ store/Context，`.task {}` ≈ useEffect，`Identifiable` ≈ key，`protocol` ≈ interface）。
 
 ## 9. 已知坑
 
-- 部署目标 27.2 → 27.0 不改则真机选不了。
-- 改 Bundle ID = 另一个 App；且每 7 天最多注册 10 个 App ID，别反复改。
-- 自签 App 每 7 天过期，需连 Mac 重装（数据不丢）。
+- 部署目标不能高于设备系统版本（SDK 默认 27.2，真机 27.0；现为 26.0）。
+- 改 Bundle ID = 另一个 App，上架后等于换 App，别改。
 - MemberImportVisibility：每个文件显式 import 所用框架。
 - `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`：默认主线程隔离，重活要显式 `@concurrent` / `Task.detached`。
 - `.fileImporter` 返回的 security-scoped URL 仅当次有效，须在授权作用域内立即拷贝。
@@ -171,7 +169,7 @@
 ## 11. 未决事项
 
 - 有线附加 LLDB 后首次播放仍有轻微卡顿，用户同意暂停排查；不能宣称调试状态下的掉帧已彻底消除（见 §13）。
-- 设置页其余项何时做。
+- 设置页其余项：结构见 roadmap §4，排在本地化之后。
 - 是否做 C 方案（引用 `Documents` 而不拷贝）：结论是推迟，真机导入拷贝已跑通。
 - 中文衬线字体：现在中文回退苹方，与原型网页一致；要中文宋体需显式指定 Songti SC，属设计改动。
 - 「眼前一亮」的设计方向：真机自用期再调。
@@ -179,8 +177,8 @@
 
 ## 12. 开放目标
 
-- 原始目标已达成：Moff 六步全部完成，装在用户 iPhone 上自用（2026-12-07）。
-- 剩余：推送远程、§8 第 3 条可选项。首次播放调试停顿暂不继续排查。
+- v1 目标已达成：Moff 六步全部完成并真机验收（2026-12-07）。
+- 2026-12-09 起新目标：上架 App Store + 仓库公开，剩余事项见 `doc/roadmap.md` §6。首次播放调试停顿暂不继续排查。
 
 ## 13. 首次播放卡顿诊断与修正（2026-12-08）
 
