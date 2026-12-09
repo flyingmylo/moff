@@ -7,6 +7,8 @@ struct PlayerView: View {
     @Environment(LibraryStore.self) private var library
     /// 播放页常驻，收起时移到屏外；点歌后直接展开，不等待屏外视图的帧回调。
     @Binding var isPresented: Bool
+    /// 点歌手 / 专辑名时推入对应页面；导航栈在 LibraryView 手里。
+    var navigate: (LibraryRoute) -> Void
     @State private var scrub: Double?   // 拖动中的进度 0...1
     @State private var dragY: CGFloat = 0 // 下滑收起的位移
     /// 收起时整体移到屏外；1000 大于所有在售 iPhone 的屏高（最长 956）。
@@ -146,7 +148,7 @@ struct PlayerView: View {
             .id(player.current?.artwork)   // 换封面即换身份：init 里同步拿到占位图，上滑第一帧就有图
     }
 
-    // MARK: 曲名（衬线 22/28，两行）+ 歌手 · 专辑（15/20）
+    // MARK: 曲名（衬线 22/28，两行）+ 歌手 · 专辑（15/20；歌手名、专辑名 accent 可点，点了收起本页并推入对应页）
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -154,13 +156,39 @@ struct PlayerView: View {
                 .font(.system(size: 22, weight: .medium, design: .serif))
                 .lineSpacing(1.7)
                 .lineLimit(2)
-            Text(player.current.map { "\($0.artist) · \($0.album)" } ?? "")
+            if let track = player.current {
+                HStack(spacing: 0) {
+                    // 歌手名和分隔符先占位：放不下时只截专辑名尾部，和原来整行 Text 的规则一致。
+                    link(track.artist, to: .artist(track.artist)).layoutPriority(1)
+                    // VoiceOver 不单独念分隔符；不能在 HStack 上 combine，会把两个按钮合成一个。
+                    Text(" · ").foregroundStyle(Palette.label2).layoutPriority(1).accessibilityHidden(true)
+                    link(track.album, to: .album(track.album))
+                }
                 .font(.system(size: 15))
-                .foregroundStyle(Palette.label2)
                 .lineLimit(1)
+            }
         }
         .padding(.top, 26)
         .padding(.bottom, 30)
+    }
+
+    /// 歌手 / 专辑名：accent 高亮，只有文字本身可点；点了收起本页，收完再推入对应页面。
+    private func link(_ title: String, to route: LibraryRoute) -> some View {
+        Button {
+            // 先收起、收完再推入：两者同时进行时推入的前半段被播放页挡住，露出来像闪跳。
+            // 收起用 easeInOut 0.35（对齐后面的系统推入）：页面从静止起步，手势收起那条快起步曲线在这里像突然掉下去。
+            withAnimation(.easeInOut(duration: 0.35), completionCriteria: .logicallyComplete) {
+                isPresented = false
+            } completion: {
+                // 收起途中又点开了播放页（迷你播放器在最后约 0.1s 已可点）就不推入，免得页面回弹时底下还在推。
+                guard !isPresented else { return }
+                navigate(route)
+            }
+        } label: {
+            Text(title)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.accent)
     }
 
     // MARK: 进度（52 高：线在 16，时间在 28；按下线加粗、圆点放大并显示，松手 seek 后回弹）

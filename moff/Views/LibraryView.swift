@@ -16,8 +16,13 @@ struct LibraryView: View {
     var body: some View {
         ZStack {
             navigation
-            PlayerView(isPresented: $showPlayer)
+            PlayerView(isPresented: $showPlayer, navigate: open)
         }
+    }
+
+    /// 播放页点歌手 / 专辑名：栈顶已是同一页就不重复推入（播放页自己会收起）。
+    private func open(_ route: LibraryRoute) {
+        if path.last != route { path.append(route) }
     }
 
     private var navigation: some View {
