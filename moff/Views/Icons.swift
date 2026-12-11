@@ -3,7 +3,7 @@ import SwiftUI
 /// 线性图标，路径取自原型（viewBox 24），1.5px 圆头描边，随尺寸等比放大。
 nonisolated enum Icon {
     case play, pause, prev, next, shuffle, loop, loopOne, queue, heart, heartFilled
-    case chevronRight, search, importMusic, remove, check, settings
+    case chevronRight, search, importMusic, remove, handle, check, settings
 
     /// 原型里用 fill 而非 stroke 的图标。
     var isFilled: Bool {
@@ -60,7 +60,12 @@ nonisolated enum Icon {
             polyline(&p, pts, close: true)
             p.addEllipse(in: CGRect(x: 9.2, y: 9.2, width: 5.6, height: 5.6))
         case .remove:
-            polyline(&p, [(5, 12), (19, 12)])
+            // ×：不用横杠，细横线和拖动把手的三条线分不开；边长 10 个单位，和把手一样高
+            polyline(&p, [(7, 7), (17, 17)])
+            polyline(&p, [(17, 7), (7, 17)])
+        case .handle:
+            // 拖动把手：三条横线（原型没有排序，自己定的）
+            for y in [7.0, 12, 17] { polyline(&p, [(5, y), (19, y)]) }
         case .check:
             polyline(&p, [(5, 12.5), (10, 17.5), (19, 7)])
         case .importMusic:

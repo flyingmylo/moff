@@ -186,29 +186,50 @@ private struct RowContent<Trailing: View>: View {
     }
 }
 
-/// 队列面板的行：不左滑，时长后放「移除」图标；点行切歌。
-struct QueueRow: View {
+/// 队列面板的行：不左滑，时长后放「移除」图标和拖动把手；点行切歌。
+struct QueueRow<Drag: Gesture>: View {
     let track: Track
     var isPlaying = false
     var separator = false
+    /// 把手上的拖动手势，由面板给（面板才知道队列和行位置）。
+    let drag: Drag
     let onRemove: () -> Void
     let onTap: () -> Void
 
     var body: some View {
         RowContent(track: track, lead: .none, separator: separator, isPlaying: isPlaying,
-                   trailing: { removeButton }, onTap: onTap)
+                   trailing: {
+                       // 两个图标挨得比 HStack 的默认间距近；把手点击区的最右 20 是行的留白，不算占位
+                       HStack(spacing: 4) { removeButton; handle }
+                           .padding(.trailing, -20)
+                   }, onTap: onTap)
     }
 
-    /// 只从队列移除，不动曲库。点击区 44 宽、整行高，要放在 label 里才算按钮的可点范围。
+    /// 拖动把手：按下即开始拖，不用长按。图标的右缘对齐行的 20 留白，和左边文字一样；
+    /// 点击区 36 宽、整行高：图标左边约 6，右边一直到屏幕边。
+    private var handle: some View {
+        IconView(icon: .handle, size: 18)
+            .foregroundStyle(Palette.label3)
+            .padding(.trailing, 16)                  // 线的两端离图标视图边缘各有约 4
+            .frame(width: 36, alignment: .trailing)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            // 高优先级：拖把手时列表一定不跟着滚（默认的先后关系真机上偶尔不生效）
+            .highPriorityGesture(drag)
+            // VoiceOver 拖不了，先不暴露这个元素。
+            .accessibilityHidden(true)
+    }
+
+    /// 只从队列移除，不动曲库。点击区 36 宽、整行高，图标居中；要放在 label 里才算按钮的可点范围。
     private var removeButton: some View {
         Button(action: onRemove) {
-            IconView(icon: .remove, size: 22)
-                .frame(width: 44)
+            IconView(icon: .remove, size: 18)
+                .frame(width: 36)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Palette.label2)
+        .foregroundStyle(Palette.label3)
         .accessibilityLabel("从队列移除\(track.title)")
     }
 }
