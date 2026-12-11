@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 队列面板（原型 .sheet）：底部弹层，最高 76%；整个队列按原始顺序平铺（随机时也不重排），当前曲高亮，打开时滚到当前曲；左滑移除；点行切歌；
+/// 队列面板（原型 .sheet）：底部弹层，最高 76%；整个队列按原始顺序平铺（随机时也不重排），当前曲高亮，打开时滚到当前曲；行尾「移除」图标（不左滑）；点行切歌；
 /// 下拉柄或标题、或在列表顶部继续向下拖，面板下拉超过 110 松手关闭，否则回弹。遮罩、滑入滑出动画和关闭流程在 PlayerView 里，本视图只有面板本身。
 struct QueuePanelView: View {
     /// 面板最高多少（0.76 屏高，PlayerView 算好传入，关闭滑出距离和遮罩淡出也用它）。
@@ -11,7 +11,6 @@ struct QueuePanelView: View {
     var close: () -> Void
 
     @Environment(PlayerStore.self) private var player
-    @State private var openedID: String?
     @State private var scroll = ScrollPosition()   // 打开时滚到当前曲
     @State private var scrolled = false            // 列表滚离顶部（内容钻到标题下面）时才显示标题下的细线
     @State private var pulling = false             // 列表区下拉已接管为面板拖动，直到松手
@@ -140,12 +139,8 @@ struct QueuePanelView: View {
     private func row(_ track: Track, index: Int, separator: Bool = false) -> some View {
         // 随机时当前曲在播放顺序里的位置不等于它在面板里的行号，按 id 比
         let isCurrent = player.current?.id == track.id
-        return SongRow(track: track, lead: .none, separator: separator,
-                       isPlaying: isCurrent,
-                       isOpen: openedID == track.id, action: .remove,
-                       onOpen: { openedID = track.id },
-                       onClose: { if openedID == track.id { openedID = nil } },
-                       onAction: { player.removeFromQueue(at: index) },
-                       onTap: { player.jumpTo(index) })
+        return QueueRow(track: track, isPlaying: isCurrent, separator: separator,
+                        onRemove: { player.removeFromQueue(at: index) },
+                        onTap: { player.jumpTo(index) })
     }
 }
