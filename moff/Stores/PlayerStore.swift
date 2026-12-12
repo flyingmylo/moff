@@ -123,10 +123,17 @@ final class PlayerStore {
         load(index, autoplay: true)
     }
 
-    /// 手动下一首：到队尾回第一首（随机下优先复用已预定的下一轮顺序），并开始播放。
+    /// 手动下一首：非单曲循环且预排目标一致时直接推进，否则重新加载；暂停时也会开始播放。
     func next() {
         syncCurrentItemIfNeeded()
         guard !playOrder.isEmpty else { return }
+        if canAdvanceToSuccessor() {
+            isPlaying = true
+            player.advanceToNextItem()
+            syncCurrentItemIfNeeded()
+            if isPlaying, currentItem != nil { player.play() }
+            return
+        }
         if currentIndex + 1 < playOrder.count {
             load(currentIndex + 1, autoplay: true)
         } else {
@@ -395,6 +402,27 @@ final class PlayerStore {
             duration = seconds.isFinite ? seconds : 0
             publishNowPlaying()
         }
+    }
+
+    /// 已预排的下一首是否可直接作为手动「下一首」推进（方案 §4 / §5）。
+    private func canAdvanceToSuccessor() -> Bool {
+        // 单曲循环预排的是当前曲重复项，手动下一首要按列表顺序切，不复用。
+        guard mode != .repeatOne,
+              itemReady,
+              let current = currentItem, player.currentItem === current,
+              let s = successor, let nextItem = s.item, nextItem.status != .failed else { return false }
+        let items = player.items()
+        guard items.count >= 2, items[0] === current, items[1] === nextItem else { return false }
+        if currentIndex + 1 < playOrder.count {
+            return s.index == currentIndex + 1
+                && s.url == playOrder[currentIndex + 1].url
+                && s.nextRound == nil
+        }
+        if mode == .shuffle, playOrder.count > 1 {
+            guard let round = s.nextRound, isValidNextRound(round) else { return false }
+            return s.index == 0 && s.url == round[0].url
+        }
+        return s.index == 0 && s.url == playOrder[0].url && s.nextRound == nil
     }
 
     /// 非随机跨轮场景下，自然结束后的下一首位置：单曲循环 = 当前位置，其余下一位、队尾回首。
