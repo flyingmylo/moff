@@ -50,8 +50,9 @@ final class PlayerStore {
 
     /// 预排到系统队列里的下一首。
     private struct Successor {
-        var index: Int               // 在 playOrder 里的位置
+        var index: Int               // 切入后在 playOrder 里的位置（随机跨轮时为 0）
         let url: URL
+        var nextRound: [Track]?      // 随机到达本轮最后一首时预定的下一轮顺序；真正切入后才提交到 playOrder
         var item: AVPlayerItem?      // nil = 还在后台创建
     }
     /// 上次把已播时间同步到锁屏的时刻（播放中每 5 秒一次）。
@@ -122,14 +123,16 @@ final class PlayerStore {
         load(index, autoplay: true)
     }
 
-    /// 手动下一首：到队尾回第一首（随机下重新洗牌），并开始播放。
+    /// 手动下一首：到队尾回第一首（随机下优先复用已预定的下一轮顺序），并开始播放。
     func next() {
         syncCurrentItemIfNeeded()
         guard !playOrder.isEmpty else { return }
         if currentIndex + 1 < playOrder.count {
             load(currentIndex + 1, autoplay: true)
         } else {
-            if mode == .shuffle { reshuffle() }
+            if mode == .shuffle {
+                playOrder = successor?.nextRound.flatMap { isValidNextRound($0) ? $0 : nil } ?? shuffledNextRound()
+            }
             load(0, autoplay: true)
         }
     }
@@ -256,14 +259,21 @@ final class PlayerStore {
         }
     }
 
-    /// 一遍播完重洗整队，别让新一遍以刚播完的那首开头。
-    private func reshuffle() {
+    /// 生成下一轮随机顺序：多于一首时，别让新一轮以当前曲开头。
+    private func shuffledNextRound() -> [Track] {
         var next = playOrder.shuffled()
         if next.count > 1, let last = current?.id, next[0].id == last,
            let i = next.firstIndex(where: { $0.id != last }) {
             next.swapAt(0, i)
         }
-        playOrder = next
+        return next
+    }
+
+    /// 预定的下一轮随机顺序是否仍然有效（曲目集合未变，且首曲不是当前曲）。
+    private func isValidNextRound(_ round: [Track]) -> Bool {
+        guard round.count == playOrder.count,
+              let first = round.first, first.id != current?.id else { return false }
+        return Set(round.map(\.id)) == Set(playOrder.map(\.id))
     }
 
     /// 创建 AVPlayerItem（放到后台，避开主线程同步 XPC）。
@@ -341,10 +351,13 @@ final class PlayerStore {
     private func followAdvance(to item: AVPlayerItem) {
         let url = (item.asset as? AVURLAsset)?.url
         let index: Int
+        let nextRound: [Track]?
         if let s = successor, s.item === item {
             index = s.index
+            nextRound = s.nextRound
         } else if let url, let i = playOrder.firstIndex(where: { $0.url == url }) {
             index = i   // 不是当前计划排的：按文件位置兜底
+            nextRound = nil
         } else {
             // 系统切到了已不在业务队列里的旧 item：纠回业务队列
             successor = nil
@@ -357,6 +370,9 @@ final class PlayerStore {
         successorStatusObservation = nil
         currentItem = item
         failedSuccessorURL = nil
+        if let nextRound, isValidNextRound(nextRound) {
+            playOrder = nextRound
+        }
         // 预排后队列被改过、item 已对不上位置：按当前位置重建
         guard playOrder.indices.contains(index), playOrder[index].url == url else {
             if playOrder.isEmpty { stop() } else { load(min(index, playOrder.count - 1), autoplay: isPlaying) }
@@ -381,7 +397,7 @@ final class PlayerStore {
         }
     }
 
-    /// 自然结束后的下一首在 playOrder 里的位置：单曲循环 = 同一首的新实例；其余下一个位置，队尾回第一首（随机下暂不重洗）。
+    /// 非随机跨轮场景下，自然结束后的下一首位置：单曲循环 = 当前位置，其余下一位、队尾回首。
     private func successorIndex(after index: Int) -> Int? {
         guard playOrder.indices.contains(index) else { return nil }
         return mode == .repeatOne ? index : (index + 1) % playOrder.count
@@ -393,19 +409,40 @@ final class PlayerStore {
         // 允许两种状态：当前曲正在队列里，或极短曲已播完正在等预排项接上
         guard let current = currentItem,
               player.currentItem === current || (player.currentItem == nil && successor != nil) else { return }
-        guard let next = successorIndex(after: currentIndex), playOrder[next].url != failedSuccessorURL else {
+
+        let nextIndex: Int
+        let url: URL
+        let nextRound: [Track]?
+        if mode == .shuffle, currentIndex == playOrder.count - 1, playOrder.count > 1 {
+            // 随机到本轮最后一首：保留仍有效的预定下一轮（重复刷新不重洗），队列变了再重洗。
+            let round = successor?.nextRound.flatMap { isValidNextRound($0) ? $0 : nil } ?? shuffledNextRound()
+            nextIndex = 0
+            url = round[0].url
+            nextRound = round
+        } else {
+            guard let next = successorIndex(after: currentIndex) else {
+                dropSuccessor()
+                handleQueueEmptied()
+                return
+            }
+            nextIndex = next
+            url = playOrder[next].url
+            nextRound = nil
+        }
+
+        guard url != failedSuccessorURL else {
             dropSuccessor()
             handleQueueEmptied()
             return
         }
-        let url = playOrder[next].url
-        if successor?.url == url {   // 已排的 / 正在创建的就是这首，只是位置可能变了
-            successor?.index = next
+        if successor?.url == url {   // 已排的 / 正在创建的就是这首，更新位置与跨轮计划即可
+            successor?.index = nextIndex
+            successor?.nextRound = nextRound
             return
         }
         dropSuccessor()
         let token = planToken
-        successor = Successor(index: next, url: url)
+        successor = Successor(index: nextIndex, url: url, nextRound: nextRound)
         Task {
             let item = await Task.detached(priority: .userInitiated) { Self.makeItem(at: url) }.value
             guard token == planToken, let current = currentItem else { return }
