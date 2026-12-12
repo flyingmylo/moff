@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 队列面板（原型 .sheet）：底部弹层，最高 76%；整个队列按原始顺序平铺（随机时也不重排），当前曲高亮，打开时滚到当前曲；行尾「移除」图标（不左滑）和拖动把手（按住拖动排序）；点行切歌；
+/// 队列面板（原型 .sheet）：底部弹层，最高 76%；整个队列按原始顺序平铺（随机时也不重排），当前曲高亮，打开时滚到当前曲；行尾「移除」图标（不左滑）和拖动把手（按住拖动排序，拖到上下边缘自动滚动）；点行切歌；
 /// 下拉柄或标题、或在列表顶部继续向下拖，面板下拉超过 110 松手关闭，否则回弹。遮罩、滑入滑出动画和关闭流程在 PlayerView 里，本视图只有面板本身。
 struct QueuePanelView: View {
     /// 面板最高多少（0.76 屏高，PlayerView 算好传入，关闭滑出距离和遮罩淡出也用它）。
@@ -17,10 +17,13 @@ struct QueuePanelView: View {
     @State private var pullBase: CGFloat = 0       // 接管那一刻的手指位移，面板从这里开始跟
     @State private var reorder: Reorder?           // 拖动排序进行中
     @State private var lift: CGFloat = 0           // 被拖行相对自然位置的位移，跟手
-    @State private var layout = QueueLayout()      // 行位置和内容在屏幕上的位置；引用类型，写在几何回调里不触发刷新
+    @State private var layout = QueueLayout()      // 行位置、滚动视口与偏移；引用类型，写在几何回调里不触发刷新
+    @State private var autoScroll: Task<Void, Never>?   // 拖到列表边缘时的自动滚动循环
     private let contentSpace = "queueContent"      // 行位置所在的坐标系（随内容滚动）
     @GestureState private var touching = false      // 把手手势还在进行；被打断时靠它复位
     private let settle = Animation.easeInOut(duration: 0.2)   // 让位和松手落位同一条曲线，让位行的位移才和归位相抵
+    private let edgeBand: CGFloat = 44              // 上下边缘自动滚动的感应加速带宽度
+    private let bottomEdgeInset: CGFloat = 20       // 下边缘留出底部 Home 条，拖到距屏底 20pt 即满速
 
     var body: some View {
         panel
@@ -34,8 +37,10 @@ struct QueuePanelView: View {
             // 正常松手是先 onEnded 再复位，这里不会再动。
             .onChange(of: touching) { _, active in
                 guard !active, reorder != nil else { return }
+                stopAutoScroll(clearTarget: true)
                 withAnimation(settle) { reorder = nil; lift = 0 }
             }
+            .onDisappear { stopAutoScroll(clearTarget: true) }
     }
 
     private var panel: some View {
@@ -78,8 +83,19 @@ struct QueuePanelView: View {
             .scrollPosition($scroll)
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0 } action: { _, new in
-                scrolled = new
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { layout.viewport = $0 }
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geo in
+                layout.scroll = geo
+                let isScrolled = geo.contentOffset.y + geo.contentInsets.top > 0
+                if scrolled != isScrolled { scrolled = isScrolled }
+                // 非自动滚动期间若有滚动偏移变化（如起拖前惯性收尾、或停滚后真实偏移到位），同步校准被拖行位置。
+                if autoScroll == nil {
+                    layout.targetOffset = nil
+                    if let r = reorder {
+                        lift = layout.translation + (geo.contentOffset.y - r.startOffset)
+                        updateSlot(id: r.id)
+                    }
+                }
             }
             .simultaneousGesture(listDrag)
             .onAppear { if let id = player.current?.id { scroll.scrollTo(id: id, anchor: .top) } }
@@ -172,7 +188,7 @@ struct QueuePanelView: View {
         }
     }
 
-    // MARK: 拖动排序：按住把手拖，被拖行跟手、其余行让位，松手落到当前行
+    // MARK: 拖动排序：按住把手拖，被拖行跟手、其余行让位、拖到边缘自动滚动，松手落到当前行
 
     /// 把手手势：按下即开始；松手才改队列，拖动过程中队列不动。
     private func handleDrag(id: String) -> some Gesture {
@@ -181,20 +197,35 @@ struct QueuePanelView: View {
             .onChanged { value in
                 if reorder == nil {
                     guard let index = player.queue.firstIndex(where: { $0.id == id }) else { return }
-                    reorder = Reorder(id: id, from: index, slot: index)
+                    let startOffset = layout.scroll?.contentOffset.y ?? 0
+                    let y = value.startLocation.y
+                    reorder = Reorder(
+                        id: id, from: index, slot: index, startOffset: startOffset,
+                        // 起拖点就在边缘感应区时先不武装，避免按住最顶/最底行还没往外拖或往反方向拖就抢跑滚动
+                        canScrollUp: y >= layout.viewport.minY + edgeBand,
+                        canScrollDown: y <= layout.viewport.maxY - edgeBand - bottomEdgeInset
+                    )
+                    layout.targetOffset = nil
                     // 万一下拉已经抢到这次触摸（行的位置还没量到时会发生）：面板立刻回位
                     if pulling { pulling = false; follow(0) }
                 }
-                lift = value.translation.height
-                // 落点 = 中点在被拖行中点之上的其他行的数量
-                let draggedMid = (layout.frames[id]?.midY ?? 0) + lift
-                var slot = 0
-                for other in player.queue where other.id != id {
-                    if let frame = layout.frames[other.id], frame.midY < draggedMid { slot += 1 }
+                guard let r = reorder else { return }
+                layout.fingerY = value.location.y
+                layout.translation = value.translation.height
+                // 起拖点在边缘带内时，往该方向拉超过 8pt 或先离开感应区才武装
+                if !r.canScrollUp, layout.translation < -8 || layout.fingerY >= layout.viewport.minY + edgeBand {
+                    reorder?.canScrollUp = true
                 }
-                reorder?.slot = slot
+                if !r.canScrollDown, layout.translation > 8 || layout.fingerY <= layout.viewport.maxY - edgeBand - bottomEdgeInset {
+                    reorder?.canScrollDown = true
+                }
+                let offsetY = layout.targetOffset ?? layout.scroll?.contentOffset.y ?? r.startOffset
+                lift = layout.translation + (offsetY - r.startOffset)
+                updateSlot(id: id)
+                updateAutoScroll()
             }
             .onEnded { _ in
+                stopAutoScroll(clearTarget: true)
                 guard let r = reorder else { return }
                 // 一起动画：被拖行从手指处落到新位置，让位行的位移和归位相抵，看上去不动
                 withAnimation(settle) {
@@ -203,6 +234,93 @@ struct QueuePanelView: View {
                     lift = 0
                 }
             }
+    }
+
+    /// 落点 = 中点在被拖行中点之上的其他行的数量。
+    private func updateSlot(id: String) {
+        let draggedMid = (layout.frames[id]?.midY ?? 0) + lift
+        var slot = 0
+        for other in player.queue where other.id != id {
+            if let frame = layout.frames[other.id], frame.midY < draggedMid { slot += 1 }
+        }
+        reorder?.slot = slot
+    }
+
+    /// 列表合法的纵向滚动范围（minY...maxY）。
+    private func scrollBounds(_ geo: ScrollGeometry) -> (min: CGFloat, max: CGFloat) {
+        let minY = -geo.contentInsets.top
+        let maxY = max(minY, geo.contentSize.height - geo.containerSize.height + geo.contentInsets.bottom)
+        return (minY, maxY)
+    }
+
+    /// 边缘感应速度（pt/s，向上为负、向下为正，不在边缘、列表不可滚或该方向已到极限为 0）。
+    /// 上边缘：视口顶下 44pt；下边缘：距屏底 64pt～20pt（同样 44pt 加速带，避开底部 Home 条）。
+    private func edgeSpeed(at y: CGFloat) -> CGFloat {
+        guard let r = reorder, let geo = layout.scroll else { return 0 }
+        let bounds = scrollBounds(geo)
+        guard bounds.max > bounds.min else { return 0 }
+        let top = layout.viewport.minY
+        let bottom = layout.viewport.maxY
+        guard bottom > top else { return 0 }
+        let current = layout.targetOffset ?? geo.contentOffset.y
+        let minSpeed: CGFloat = 80
+        let maxSpeed: CGFloat = 520
+        // 0.5pt 容差覆盖像素取整误差，防止在顶/底极限处反复启停循环
+        if r.canScrollUp, y < top + edgeBand, current > bounds.min + 0.5 {
+            let t = min(1, (top + edgeBand - y) / edgeBand)
+            return -(minSpeed + (maxSpeed - minSpeed) * t)
+        }
+        let bottomStart = bottom - edgeBand - bottomEdgeInset
+        if r.canScrollDown, y > bottomStart, current < bounds.max - 0.5 {
+            let t = min(1, (y - bottomStart) / edgeBand)
+            return minSpeed + (maxSpeed - minSpeed) * t
+        }
+        return 0
+    }
+
+    /// 按当前手指位置启停自动滚动循环。
+    private func updateAutoScroll() {
+        guard reorder != nil, edgeSpeed(at: layout.fingerY) != 0 else {
+            stopAutoScroll()
+            return
+        }
+        guard autoScroll == nil else { return }
+        autoScroll = Task {
+            let clock = ContinuousClock()
+            var last = clock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled, let r = reorder else { break }
+                let speed = edgeSpeed(at: layout.fingerY)
+                guard speed != 0 else { break }
+                let now = clock.now
+                let elapsed = last.duration(to: now)
+                last = now
+                let dt = min(0.05, CGFloat(elapsed.components.seconds) + CGFloat(elapsed.components.attoseconds) / 1e18)
+                guard let geo = layout.scroll else { continue }
+                let bounds = scrollBounds(geo)
+                let current = layout.targetOffset ?? geo.contentOffset.y
+                let next = min(max(current + speed * dt, bounds.min), bounds.max)
+                guard abs(next - current) > 0.01 else { continue }
+                layout.targetOffset = next
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    scroll.scrollTo(y: next)
+                    lift = layout.translation + (next - r.startOffset)
+                }
+                updateSlot(id: r.id)
+            }
+            // 被 stopAutoScroll() 取消时，autoScroll 已清空或已被新任务替换，不能误清。
+            if !Task.isCancelled { autoScroll = nil }
+        }
+    }
+
+    /// 停止自动滚动；清掉 targetOffset 只在松手 / 打断 / 消失时做，离开边缘时留给 onScrollGeometryChange 到位后清，避免回跳一帧。
+    private func stopAutoScroll(clearTarget: Bool = false) {
+        autoScroll?.cancel()
+        autoScroll = nil
+        if clearTarget { layout.targetOffset = nil }
     }
 
     /// 让位：被拖行从 from 拖到 slot，中间的行按它的高度错开。
@@ -223,15 +341,23 @@ struct QueuePanelView: View {
     }
 }
 
-/// 一次拖动排序：拖的是哪首、原来在第几行、现在落到第几行。
+/// 一次拖动排序：拖的是哪首、原来在第几行、现在落到第几行、起拖时的列表滚动偏移、上下边缘是否已武装。
 private struct Reorder {
     var id: String
     var from: Int
     var slot: Int
+    var startOffset: CGFloat
+    var canScrollUp: Bool
+    var canScrollDown: Bool
 }
 
-/// 每行在内容里的自然位置，算落点和让位距离用；内容自己在屏幕上的位置，换算触摸起点用。引用类型，写入不触发刷新。
+/// 每行在内容里的自然位置、列表几何与拖动中的实时位置。引用类型，写入不触发刷新。
 private final class QueueLayout {
     var frames: [String: CGRect] = [:]
     var content: CGRect = .zero
+    var viewport: CGRect = .zero
+    var scroll: ScrollGeometry?
+    var targetOffset: CGFloat?
+    var fingerY: CGFloat = 0
+    var translation: CGFloat = 0
 }
