@@ -40,7 +40,7 @@ iOS 离线音乐播放器。没有账号、没有服务端、没有第三方依�
 
 Swift（语言模式 5，Xcode 27 自带编译器）+ SwiftUI，仅用系统框架：AVFoundation（播放、元数据）、CryptoKit（哈希）、ImageIO（封面降采样）、MediaPlayer（锁屏信息与远程控制）、UniformTypeIdentifiers。
 
-- 单个 `AVPlayer` 配自管队列，不用 `AVQueuePlayer`
+- 单个 `AVQueuePlayer` 配自管队列：稳定态只留「当前 + 下一首」实现无缝衔接，开启 `AVURLAssetPreferPreciseDurationAndTimingKey` 裁掉 FLAC 尾块静音与 MP3（Xing/LAME）编码填充
 - 曲库是一个 Codable 的 JSON 文件，原子写入；音频在 `Documents/Music`，曲库与封面在 `Application Support`，都不备份到 iCloud
 - 曲目的 ID 是文件内容的 SHA-256，改名、移动都不变
 - 哈希、拷贝、元数据读取、图片解码都在后台线程，主线程只做界面

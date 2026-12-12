@@ -44,9 +44,9 @@
 - 原生 **Swift + SwiftUI**，零第三方依赖，仅真机开发。
 - 架构三层：
   - **Views**（SwiftUI）
-  - **Stores**（`@MainActor @Observable`）：`LibraryStore`（曲库/收藏/最近/导入调度）、`PlayerStore`（封装单个 `AVPlayer`、自管播放队列、进度）
+  - **Stores**（`@MainActor @Observable`）：`LibraryStore`（曲库/收藏/最近/导入调度）、`PlayerStore`（封装单个 `AVQueuePlayer` 两项窗口、自管播放队列、进度）
   - **Services**：`MusicImporter`（导入：展开选择、过滤格式、拷贝、哈希去重）、`MetadataReader`（读标签/时长/封面）、`FileHasher`（流式 SHA-256）、`NowPlayingCoordinator`（`AVAudioSession`、中断/拔耳机、锁屏与控制中心）
-- 关键决策：单个 `AVPlayer` + 自管队列（不用 AVQueuePlayer / AVAudioEngine）；曲库存 **JSON**（Codable，原子写），不用 SwiftData；`Track.id` = 文件内容 SHA-256（去重；改名/移动后收藏与播放次数不丢；仅新增或变化时才哈希）；元数据按 `commonKey` 取；入库时用 ImageIO 降采样出缩略图，列表只加载缩略图；锁屏手动接 `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`（备选 `MPNowPlayingSession.automaticallyPublishesNowPlayingInfo`）；阻塞操作用 `@concurrent` / `Task.detached`。
+- 关键决策：单个 `AVQueuePlayer`（稳定态只留「当前 + 下一首」两项实现无缝衔接，并开启 `AVURLAssetPreferPreciseDurationAndTimingKey` 裁掉 FLAC 尾块静音与 MP3 Xing/LAME 填充；2026-12-12 因 Live 专辑切歌间隔从单 `AVPlayer` 迁移，仍不用 `AVAudioEngine`，详见 `doc/gapless-playback-plan.md`）+ 自管队列；曲库存 **JSON**（Codable，原子写），不用 SwiftData；`Track.id` = 文件内容 SHA-256（去重；改名/移动后收藏与播放次数不丢；仅新增或变化时才哈希）；元数据按 `commonKey` 取；入库时用 ImageIO 降采样出缩略图，列表只加载缩略图；锁屏手动接 `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`（备选 `MPNowPlayingSession.automaticallyPublishesNowPlayingInfo`）；阻塞操作用 `@concurrent` / `Task.detached`。
 - 部署目标 **iOS 26.0**（2026-12-09 从 27.0 降下来：液态玻璃是 iOS 26 API，唯一的 iOS 27 依赖在 `AVAudioSession`：新的中断通知（`didBecomeInactive` / `resumptionRecommendation`，iOS 26 回退到 `interruptionNotification`）和 `activate(options:)`（iOS 26 回退到 `setActive`），都已做 `#available` 回退），**iPhone only**（device family 1）。
 
 ### 3.4 数据与存储
@@ -121,7 +121,7 @@
 - 仓库 `git@github.com:flyingmylo/moff.git`（**走 SSH**，HTTPS 无凭据、`gh` 未登录），分支 `main`；2026-12-12 时本地领先远程 4 个提交（队列面板系列提交，见 §14，未推送）。`.gitignore` 三行：`.DS_Store`、`xcuserdata/`、`build/`。`demo/covers` 的 17 张商业封面已用 `git filter-repo --invert-paths` 从全部历史中移除（公开仓库等于分发），远程仓库删掉重建后推送。
 - 工程配置：Bundle ID `com.mylo.moff`；`DEVELOPMENT_TEAM` 为 Personal Team（上架前换成付费 Team，见 roadmap §3.2）；部署目标 iOS 26.0；平台 `iphoneos iphonesimulator`；iPhone only；根目录 `Info.plist` 含 `UIBackgroundModes = [audio]` 与 `ITSAppUsesNonExemptEncryption = false`，其余键由 `GENERATE_INFOPLIST_FILE` 生成；macOS 模板遗留的 `ENABLE_APP_SANDBOX` 等三个设置已删；共享 scheme 在 `xcshareddata/xcschemes/`。Xcode 弹「Inherit Development Team from Project Settings」推荐项可忽略。
 - 设备：一台 iOS 27.0 真机（开发者模式与信任已做完）；模拟器有 iPhone 18 Pro Max（iOS 27.2，灵动岛，状态栏 62）和 iPhone 17e（刘海屏，状态栏 47，用来验证非灵动岛布局），UUID 用 `xcrun simctl list devices` 查。另有一台专门跑自动化测试的模拟器 `moff-probe`（iPhone 17e，见 §14），不装日常使用的包。模拟器「文件 → 我的 iPhone」目录在 `~/Library/Developer/CoreSimulator/Devices/<UUID>/data/Containers/Shared/AppGroup/<ID>/File Provider Storage/`，可用 `cp -c` 推入 FLAC 测试文件（A/B 两张专辑）不占空间。
-- 源码 22 个 Swift 文件约 3200 行（2026-12-12）：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：单个 AVPlayer、队列、播放模式）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑（队列行 QueueRow 也在这里）、PlayerView、MiniPlayerView、QueuePanelView、ImportToast 导入胶囊、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
+- 源码 22 个 Swift 文件约 3200 行（2026-12-12）：`Models/`（Track、Library：排序 / Album / Artist / Format）、`Stores/`（LibraryStore：曲库、导入、收藏、播放记录；PlayerStore：AVQueuePlayer 两项无缝播放、队列、播放模式）、`Services/`（FileHasher、MusicImporter、MetadataReader、NowPlayingCoordinator）、`Views/`（LibraryView 根页 + 导航、LibraryPages 各列表 / 详情 / 最近播放 / 搜索页、SongList + 左滑（队列行 QueueRow 也在这里）、PlayerView、MiniPlayerView、QueuePanelView、ImportToast 导入胶囊、PageScaffold 系统导航栏页头、ArtworkView + ArtworkCache、Icons、Theme）、`Moff.swift`（App 入口，接线 store 与导航栏外观）。
 - 构建验证（两个目的地都要跑，模拟器目的地曾先暴露编译错误）：
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO`
   `xcodebuild build -project moff.xcodeproj -scheme moff -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`
