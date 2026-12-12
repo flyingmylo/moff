@@ -266,8 +266,11 @@ final class PlayerStore {
         playOrder = next
     }
 
-    /// AVPlayerItem(url:) 会同步 XPC 到媒体服务（沙盒注册等），主线程上要 10 ms 左右，放到后台创建。
-    private nonisolated static func makeItem(at url: URL) -> AVPlayerItem { AVPlayerItem(url: url) }
+    /// 创建 AVPlayerItem（放到后台，避开主线程同步 XPC）。
+    /// 开启精确时长与时间线，让系统按文件头裁掉 FLAC 尾块静音与 MP3（Xing/LAME）编码填充。
+    private nonisolated static func makeItem(at url: URL) -> AVPlayerItem {
+        AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+    }
 
     private func load(_ index: Int, autoplay: Bool) {
         currentIndex = index
