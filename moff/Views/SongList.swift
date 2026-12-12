@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// 左滑露出的动作：曲库列表收藏 / 取消收藏，队列面板移除。
-enum SwipeAction { case favorite, remove }
-
 /// 行首：缩略图 / 序号（专辑页：15 次级灰等宽，28 宽右对齐，无序号留空）/ 无（纯文字行）。
 enum RowLead { case thumb, number, none }
 
@@ -16,8 +13,6 @@ struct SongList: View {
     var bottomPadding: CGFloat = 24
     /// 回调 (下标, 本列表)，由页面决定：setQueue + 打开播放页。
     var onTap: (Int, [Track]) -> Void = { _, _ in }
-    /// 非空时左滑动作为「移除」，回调本列表下标。
-    var onRemove: ((Int) -> Void)?
     /// 非空 = 编辑模式：行首选择圈，点行勾选而不播放，左滑禁用。
     var selection: Binding<Set<String>>?
 
@@ -32,13 +27,10 @@ struct SongList: View {
                 SongRow(track: track, lead: lead, showsSub: showsSub, separator: index > 0,
                         isPlaying: player.current?.id == track.id,
                         isOpen: openedID == track.id,
-                        action: onRemove == nil ? .favorite : .remove,
                         selection: selection,
                         onOpen: { openedID = track.id },
                         onClose: { if openedID == track.id { openedID = nil } },
-                        onAction: {
-                            if let onRemove { onRemove(index) } else { library.toggleFavorite(track.id) }
-                        },
+                        onAction: { library.toggleFavorite(track.id) },
                         onTap: { onTap(index, tracks) })
             }
         }
@@ -62,7 +54,6 @@ struct SongRow: View {
     var separator = false
     var isPlaying = false
     var isOpen = false
-    var action: SwipeAction = .favorite
     var selection: Binding<Set<String>>? = nil
     let onOpen: () -> Void
     let onClose: () -> Void
@@ -77,7 +68,7 @@ struct SongRow: View {
     /// 编辑模式不用横向 ScrollView，直接放内容（选择圈 + 点按勾选）。
     var body: some View {
         if selection != nil {
-            content
+            content {}
         } else {
             swipeable
         }
@@ -86,7 +77,7 @@ struct SongRow: View {
     private var swipeable: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
-                content.containerRelativeFrame(.horizontal)
+                content {}.containerRelativeFrame(.horizontal)
                 actionButton.frame(width: 84)
             }
             .background(alignment: .trailing) { Palette.fill.frame(width: 84) }
@@ -104,7 +95,45 @@ struct SongRow: View {
         }
     }
 
-    private var content: some View {
+    /// trailing = 时长后面的行尾控件，左滑行留空；左滑打开时点行先收起，不触发 onTap。
+    private func content<Trailing: View>(@ViewBuilder trailing: @escaping () -> Trailing) -> some View {
+        RowContent(track: track, lead: lead, showsSub: showsSub, separator: separator, isPlaying: isPlaying,
+                   selection: selection, trailing: trailing, onTap: { if isOpen { close() } else { onTap() } })
+    }
+
+    private var actionButton: some View {
+        Button(action: { onAction(); close() }) {
+            VStack(spacing: 4) {
+                // 传入的 track 是拷贝，收藏状态以曲库为准，别处收藏后这里才会跟着变。
+                let isFavorite = library.isFavorite(track.id)
+                IconView(icon: isFavorite ? .heartFilled : .heart, size: 22)
+                Text(isFavorite ? "取消收藏" : "收藏")
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Palette.accent)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func close() {
+        withAnimation(snap) { position.scrollTo(x: 0) }
+        onClose()
+    }
+}
+
+/// 行的可见内容和点按：行首 + 曲名 / 副标题 + 时长 + 行尾控件（trailing），曲库行和队列行共用。
+/// 编辑模式点行勾选，否则调 onTap。
+private struct RowContent<Trailing: View>: View {
+    let track: Track
+    var lead: RowLead = .thumb
+    var showsSub = true
+    var separator = false
+    var isPlaying = false
+    var selection: Binding<Set<String>>? = nil
+    @ViewBuilder let trailing: () -> Trailing
+    let onTap: () -> Void
+
+    var body: some View {
         HStack(spacing: 12) {
             if let selection { SelectionCircle(selected: selection.wrappedValue.contains(track.id)) }
             switch lead {
@@ -141,6 +170,7 @@ struct SongRow: View {
                 .font(.system(size: 13))
                 .monospacedDigit()
                 .foregroundStyle(Palette.label2)
+            trailing()
         }
         .padding(.horizontal, 20)
         .frame(minHeight: 64)
@@ -150,33 +180,56 @@ struct SongRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            guard let selection else { if isOpen { close() } else { onTap() }; return }
+            guard let selection else { onTap(); return }
             if !selection.wrappedValue.insert(track.id).inserted { selection.wrappedValue.remove(track.id) }
         }
     }
+}
 
-    private var actionButton: some View {
-        Button(action: { onAction(); close() }) {
-            VStack(spacing: 4) {
-                switch action {
-                case .favorite:
-                    // 传入的 track 是拷贝，收藏状态以曲库为准，别处收藏后这里才会跟着变。
-                    let isFavorite = library.isFavorite(track.id)
-                    IconView(icon: isFavorite ? .heartFilled : .heart, size: 22)
-                    Text(isFavorite ? "取消收藏" : "收藏")
-                case .remove:
-                    IconView(icon: .remove, size: 22)
-                    Text("移除")
-                }
-            }
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Palette.accent)
-        }
-        .buttonStyle(.plain)
+/// 队列面板的行：不左滑，时长后放「移除」图标和拖动把手；点行切歌。
+struct QueueRow<Drag: Gesture>: View {
+    let track: Track
+    var isPlaying = false
+    var separator = false
+    /// 把手上的拖动手势，由面板给（面板才知道队列和行位置）。
+    let drag: Drag
+    let onRemove: () -> Void
+    let onTap: () -> Void
+
+    var body: some View {
+        RowContent(track: track, lead: .none, separator: separator, isPlaying: isPlaying,
+                   trailing: {
+                       // 两个图标挨得比 HStack 的默认间距近；把手点击区的最右 20 是行的留白，不算占位
+                       HStack(spacing: 4) { removeButton; handle }
+                           .padding(.trailing, -20)
+                   }, onTap: onTap)
     }
 
-    private func close() {
-        withAnimation(snap) { position.scrollTo(x: 0) }
-        onClose()
+    /// 拖动把手：按下即开始拖，不用长按。图标的右缘对齐行的 20 留白，和左边文字一样；
+    /// 点击区 36 宽、整行高：图标左边约 6，右边一直到屏幕边。
+    private var handle: some View {
+        IconView(icon: .handle, size: 18)
+            .foregroundStyle(Palette.label3)
+            .padding(.trailing, 16)                  // 线的两端离图标视图边缘各有约 4
+            .frame(width: 36, alignment: .trailing)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            // 高优先级：拖把手时列表一定不跟着滚（默认的先后关系真机上偶尔不生效）
+            .highPriorityGesture(drag)
+            // VoiceOver 拖不了，先不暴露这个元素。
+            .accessibilityHidden(true)
+    }
+
+    /// 只从队列移除，不动曲库。点击区 36 宽、整行高，图标居中；要放在 label 里才算按钮的可点范围。
+    private var removeButton: some View {
+        Button(action: onRemove) {
+            IconView(icon: .remove, size: 18)
+                .frame(width: 36)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.label3)
+        .accessibilityLabel("从队列移除\(track.title)")
     }
 }

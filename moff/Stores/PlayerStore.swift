@@ -154,6 +154,18 @@ final class PlayerStore {
         }
     }
 
+    /// 拖动排序：只改面板顺序。非随机时播放顺序跟着变、当前曲不中断；随机时实际播放顺序不动。
+    func moveInQueue(from source: Int, to destination: Int) {
+        guard queue.indices.contains(source), queue.indices.contains(destination), source != destination else { return }
+        let currentID = current?.id
+        let track = queue.remove(at: source)
+        queue.insert(track, at: destination)
+        if mode != .shuffle {
+            playOrder = queue
+            currentIndex = queue.firstIndex { $0.id == currentID } ?? currentIndex
+        }
+    }
+
     /// 曲库删歌时同步清队列：当前曲被删则同下标接着播（原来暂停就保持暂停），删空则停止。
     func removeTracks(with ids: Set<String>) {
         let currentID = current?.id
