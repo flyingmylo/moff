@@ -1,12 +1,13 @@
 import AVFoundation
 import Observation
+import os
 
 /// 播放模式：列表循环 / 随机循环 / 单曲循环。
 enum PlayMode {
     case repeatAll, shuffle, repeatOne
 }
 
-/// 封装单个 AVPlayer 与自管队列（HANDOFF §3.3）。
+/// 封装 AVQueuePlayer 与自管队列：系统队列稳定态只留「当前 + 下一首」，播完由系统衔接（doc/gapless-playback-plan.md）。
 @MainActor
 @Observable
 final class PlayerStore {
@@ -19,26 +20,50 @@ final class PlayerStore {
     private(set) var duration: Double = 0   // 当前 AVPlayerItem 的时长
     private(set) var context = "歌曲"           // 队列来源（所在列表的标题）
     /// 播放模式，默认列表循环。进随机只打乱「接下来」，切出随机恢复原顺序。
-    var mode: PlayMode = .repeatAll { didSet { if (mode == .shuffle) != (oldValue == .shuffle) { applyShuffle() } } }
+    var mode: PlayMode = .repeatAll {
+        didSet {
+            syncCurrentItemIfNeeded()
+            if (mode == .shuffle) != (oldValue == .shuffle) { applyShuffle() }
+            refreshSuccessor()   // 单曲循环 ↔ 其余模式：预排的下一首也变了
+        }
+    }
 
     /// 一首开始播放时回调（曲库记 playCount / lastPlayedAt）。
     var onTrackStarted: (@MainActor (Track) -> Void)?
 
-    private let player = AVQueuePlayer()   // 【临时验证】无缝播放：原来是 AVPlayer
+    private let player = AVQueuePlayer()
     private let nowPlaying = NowPlayingCoordinator()
-    // 【临时验证】无缝播放探针：系统队列里稳定态只留「当前 + 下一首」，播完由系统自然衔接。
-    private var currentItemObservation: NSKeyValueObservation?
-    private var entryIndex: [ObjectIdentifier: Int] = [:]   // 队列里的 item → 在 playOrder 里的位置
-    private var loadingItem: AVPlayerItem?                   // load 自己接上的当前项（KVO 要忽略）
-    private var followedItem: AVPlayerItem?                  // 已跟随过的系统当前项
+    // 无缝播放（doc/gapless-playback-plan.md）：系统队列里稳定态只留「当前 + 下一首」，播完由系统衔接。
+    private var playerItemObservation: NSKeyValueObservation?
+    private var currentStatusObservation: NSKeyValueObservation?
+    private var successorStatusObservation: NSKeyValueObservation?
+    /// 业务认定的系统当前项（load 接上的，或系统自然切过来的）。nil = 新 item 还没接上，或已停止 / 失败已清理。
+    private var currentItem: AVPlayerItem?
+    /// 预排的下一首，nil = 没有可排的。
+    private var successor: Successor?
+    /// 每次换预排计划递增；后台创建回来时计划已经换了就丢弃。
+    private var planToken = 0
+    /// 已经明确失败的下一首：同一首不重复预排，换歌后清除。
+    private var failedSuccessorURL: URL?
+
+    private nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Moff", category: "Playback")
+
+    /// 预排到系统队列里的下一首。
+    private struct Successor {
+        var index: Int               // 在 playOrder 里的位置
+        let url: URL
+        var item: AVPlayerItem?      // nil = 还在后台创建
+    }
     /// 上次把已播时间同步到锁屏的时刻（播放中每 5 秒一次）。
     private var lastPublished: Double = 0
     /// 每次 load 递增；item 在后台创建，回来时若已经换歌就丢弃。
     private var loadToken = 0
     /// 当前曲的 AVPlayerItem 是否已接到播放器上（没接上之前 play() 只记意图，不碰旧 item）。
     private var itemReady = false
-    /// 进行中的 seek 编号，0 表示没有。完成前周期回调报的还是旧进度，要丢掉，否则界面会闪一下旧时间。
-    private var seekID = 0
+    /// 单调递增的 seek 编号，永不归零；换歌时递增，避免旧回调晚到撞上新 seek。
+    private var seekToken = 0
+    /// 是否有未完成的 seek。完成前周期回调报的还是旧进度，要丢掉，否则界面会闪一下旧时间。
+    private var seeking = false
 
     var current: Track? { playOrder.indices.contains(currentIndex) ? playOrder[currentIndex] : nil }
 
@@ -47,15 +72,15 @@ final class PlayerStore {
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated {
-                // 新 item 还没接上时，回调报的是旧曲进度，不能算到新曲头上。
-                guard time.isNumeric, let self, self.itemReady, self.seekID == 0 else { return }
+                // 新 item 还没接上或已清理时，回调报的不是当前曲进度，不能算到当前曲头上。
+                guard time.isNumeric, let self, self.itemReady, self.currentItem != nil, !self.seeking else { return }
                 self.currentTime = time.seconds
                 if self.currentTime - self.lastPublished >= 5 { self.publishNowPlaying() }
             }
         }
         player.actionAtItemEnd = .advance   // 播完由系统自动切到队列里的下一项
-        currentItemObservation = player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor in self?.currentItemDidChange() }   // KVO 回调不保证在主线程
+        playerItemObservation = player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.currentItemDidChange() }   // KVO 回调不保证在主线程
         }
         nowPlaying.onPlay = { [weak self] in self?.play() }
         nowPlaying.onPause = { [weak self] in self?.pause() }
@@ -69,6 +94,12 @@ final class PlayerStore {
     func toggle() { isPlaying ? pause() : play() }
 
     func play() {
+        guard !playOrder.isEmpty else { return }
+        // 当前曲之前失败被清理，或播完后因预排失败队列已空：重新加载当前曲
+        if itemReady, currentItem == nil || (player.currentItem == nil && successor == nil) {
+            load(currentIndex, autoplay: true)
+            return
+        }
         isPlaying = true
         if itemReady { player.play() }
         publishNowPlaying()
@@ -93,6 +124,7 @@ final class PlayerStore {
 
     /// 手动下一首：到队尾回第一首（随机下重新洗牌），并开始播放。
     func next() {
+        syncCurrentItemIfNeeded()
         guard !playOrder.isEmpty else { return }
         if currentIndex + 1 < playOrder.count {
             load(currentIndex + 1, autoplay: true)
@@ -104,9 +136,14 @@ final class PlayerStore {
 
     /// 进度超过 3 秒回到开头，否则上一首（队首回队尾）。
     func previous() {
+        syncCurrentItemIfNeeded()
         guard !playOrder.isEmpty else { return }
         if currentTime > 3 {
-            seek(to: 0)
+            if currentItem != nil, player.currentItem != nil {
+                seek(to: 0)
+            } else {
+                load(currentIndex, autoplay: isPlaying)
+            }
             return
         }
         load((currentIndex - 1 + playOrder.count) % playOrder.count, autoplay: true)
@@ -114,6 +151,7 @@ final class PlayerStore {
 
     /// 队列面板点行：切到 queue 里第 index 首并开始播放。随机下把它提到当前位置之后，已播 / 未播的划分不变。
     func jumpTo(_ index: Int) {
+        syncCurrentItemIfNeeded()
         guard queue.indices.contains(index) else { return }
         let id = queue[index].id
         guard let i = playOrder.firstIndex(where: { $0.id == id }) else { return }
@@ -128,19 +166,21 @@ final class PlayerStore {
     }
 
     func seek(to seconds: Double) {
-        guard itemReady else { return }
+        guard itemReady, currentItem != nil else { return }
         currentTime = seconds
-        seekID += 1
-        let id = seekID
+        seekToken += 1
+        let token = seekToken
+        seeking = true
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) { [weak self] _ in
-            // 被后来的 seek 打断时这里也会回调，所以只认最新那次
-            MainActor.assumeIsolated { if self?.seekID == id { self?.seekID = 0 } }
+            // 被后来的 seek 或换歌打断时这里也会回调，所以只认最新那次
+            MainActor.assumeIsolated { if self?.seekToken == token { self?.seeking = false } }
         }
         publishNowPlaying()
     }
 
     /// 从队列移除（原型 removeFromQueue）：移到当前曲前面则位置前移；移除当前曲则同位置接着播；删空则停止。
     func removeFromQueue(at index: Int) {
+        syncCurrentItemIfNeeded()
         guard queue.indices.contains(index) else { return }
         let track = queue.remove(at: index)
         guard let i = playOrder.firstIndex(where: { $0.id == track.id }) else { return }
@@ -149,13 +189,17 @@ final class PlayerStore {
             stop()
         } else if i < currentIndex {
             currentIndex -= 1
+            refreshSuccessor()   // 位置都前移了一位，预排项记的位置要跟着改
         } else if i == currentIndex {
             load(min(currentIndex, playOrder.count - 1), autoplay: true)
+        } else {
+            refreshSuccessor()   // 移除的可能正是预排的那首
         }
     }
 
     /// 拖动排序：只改面板顺序。非随机时播放顺序跟着变、当前曲不中断；随机时实际播放顺序不动。
     func moveInQueue(from source: Int, to destination: Int) {
+        syncCurrentItemIfNeeded()
         guard queue.indices.contains(source), queue.indices.contains(destination), source != destination else { return }
         let currentID = current?.id
         let track = queue.remove(at: source)
@@ -163,11 +207,13 @@ final class PlayerStore {
         if mode != .shuffle {
             playOrder = queue
             currentIndex = queue.firstIndex { $0.id == currentID } ?? currentIndex
+            refreshSuccessor()   // 非随机时播放顺序跟着面板变
         }
     }
 
     /// 曲库删歌时同步清队列：当前曲被删则同下标接着播（原来暂停就保持暂停），删空则停止。
     func removeTracks(with ids: Set<String>) {
+        syncCurrentItemIfNeeded()
         let currentID = current?.id
         queue.removeAll { ids.contains($0.id) }
         playOrder.removeAll { ids.contains($0.id) }
@@ -175,6 +221,7 @@ final class PlayerStore {
             stop()
         } else if let currentID, !ids.contains(currentID), let i = playOrder.firstIndex(where: { $0.id == currentID }) {
             currentIndex = i
+            refreshSuccessor()   // 被删的可能正是预排的那首
         } else {
             load(min(currentIndex, playOrder.count - 1), autoplay: isPlaying)
         }
@@ -183,8 +230,7 @@ final class PlayerStore {
     private func stop() {
         loadToken += 1
         itemReady = false
-        player.removeAllItems()
-        entryIndex = [:]
+        clearPlayerQueue()
         currentIndex = 0
         currentTime = 0
         duration = 0
@@ -230,7 +276,8 @@ final class PlayerStore {
         loadToken += 1
         let token = loadToken
         itemReady = false
-        seekID = 0   // 换了 item，旧的 seek 回调晚到也清不到新状态
+        // 手动切歌先停旧音频、作废预排：不再可能在新 item 创建期间自然切到旧预排项（方案 §3.1）
+        clearPlayerQueue()
         if autoplay {
             isPlaying = true
             onTrackStarted?(playOrder[index])
@@ -241,51 +288,91 @@ final class PlayerStore {
             let item = await Task.detached(priority: .userInitiated) { Self.makeItem(at: url) }.value
             guard token == loadToken else { return }
             itemReady = true
-            entryIndex = [ObjectIdentifier(item): index]
-            loadingItem = item
-            followedItem = item
-            player.removeAllItems()
+            currentItem = item
             player.insert(item, after: nil)
+            observeStatus(of: item, asCurrent: true)
+            guard currentItem === item else { return }   // 若一接入即失败，不再启动或预排
             if isPlaying { player.play() }
-            enqueueSuccessor()
+            refreshSuccessor()
             let seconds = (try? await item.asset.load(.duration))?.seconds ?? 0
-            if token == loadToken {
+            if token == loadToken, currentItem === item {
                 duration = seconds.isFinite ? seconds : 0
                 publishNowPlaying()
             }
         }
     }
 
-    // MARK: - 【临时验证】无缝播放探针（doc/gapless-playback-plan.md 第一步）
+    // MARK: - 无缝播放（doc/gapless-playback-plan.md）
 
-    /// 系统当前项变了：load 自己接上的项不算；其余就是系统自然切到了预排的下一首。
-    private func currentItemDidChange() {
-        guard let item = player.currentItem else { return }   // load / stop 清队列时的 nil
-        if loadingItem === item { loadingItem = nil; return }
-        guard followedItem !== item else { return }
+    /// 核对系统真实当前项：系统可能刚自然切到下一首，但 KVO 派发到主线程的 Task 还没执行。
+    private func syncCurrentItemIfNeeded() {
+        guard let item = player.currentItem, currentItem !== item else { return }
         followAdvance(to: item)
     }
 
-    /// 系统已切到 item：业务状态跟上去（原 advance() 的活），再排入新的下一首。
+    /// 系统当前项变了：自己接上的、跟随过的都不算，其余就是系统自然切到了预排的下一首，或队列播空。
+    private func currentItemDidChange() {
+        guard let item = player.currentItem else {
+            handleQueueEmptied()
+            return
+        }
+        guard currentItem !== item else { return }
+        followAdvance(to: item)
+    }
+
+    /// 系统队列播空了（当前曲已结束，且没有预排项接上）：停在曲尾等用户操作。
+    private func handleQueueEmptied() {
+        // load / stop / 失败清理主动清空时 currentItem 已置 nil；预排项还在创建时 successor 非 nil，等它回来接上。
+        guard player.currentItem == nil, currentItem != nil, successor == nil else { return }
+        currentItem = nil
+        currentStatusObservation = nil
+        player.pause()
+        if duration > 0 { currentTime = duration }
+        if isPlaying {
+            isPlaying = false
+            publishNowPlaying()
+        }
+    }
+
+    /// 系统已切到 item（预排的下一首接上了）：业务状态跟过去，再准备新的下一首。
     private func followAdvance(to item: AVPlayerItem) {
-        guard let index = entryIndex[ObjectIdentifier(item)] else { return }
-        followedItem = item
-        // 预排后队列被改过、item 已对不上曲目：按当前位置重建
         let url = (item.asset as? AVURLAsset)?.url
+        let index: Int
+        if let s = successor, s.item === item {
+            index = s.index
+        } else if let url, let i = playOrder.firstIndex(where: { $0.url == url }) {
+            index = i   // 不是当前计划排的：按文件位置兜底
+        } else {
+            // 系统切到了已不在业务队列里的旧 item：纠回业务队列
+            successor = nil
+            successorStatusObservation = nil
+            currentItem = item
+            if playOrder.isEmpty { stop() } else { load(min(currentIndex, playOrder.count - 1), autoplay: isPlaying) }
+            return
+        }
+        successor = nil
+        successorStatusObservation = nil
+        currentItem = item
+        failedSuccessorURL = nil
+        // 预排后队列被改过、item 已对不上位置：按当前位置重建
         guard playOrder.indices.contains(index), playOrder[index].url == url else {
             if playOrder.isEmpty { stop() } else { load(min(index, playOrder.count - 1), autoplay: isPlaying) }
             return
         }
         currentIndex = index
-        currentTime = 0
-        duration = 0
-        seekID = 0
-        onTrackStarted?(playOrder[index])
+        let t = item.currentTime().seconds
+        currentTime = t.isFinite ? max(0, t) : 0
+        duration = playOrder[index].duration   // 先用曲库里的时长兜底，再按 item 精确值补正（方案 §3.1）
+        seekToken += 1
+        seeking = false
+        observeStatus(of: item, asCurrent: true)
+        guard currentItem === item else { return }   // 若切过来时已失败，不记播放也不继续预排
+        if isPlaying { onTrackStarted?(playOrder[index]) }
         publishNowPlaying()
-        enqueueSuccessor()
+        refreshSuccessor()
         Task {
             let seconds = (try? await item.asset.load(.duration))?.seconds ?? 0
-            guard player.currentItem === item else { return }
+            guard currentItem === item else { return }
             duration = seconds.isFinite ? seconds : 0
             publishNowPlaying()
         }
@@ -297,23 +384,91 @@ final class PlayerStore {
         return mode == .repeatOne ? index : (index + 1) % playOrder.count
     }
 
-    /// 把下一首的 item 排到当前项之后，让系统提前准备，播完无缝衔接。
-    private func enqueueSuccessor() {
-        guard let current = player.currentItem, let index = entryIndex[ObjectIdentifier(current)],
-              player.items().count < 2, let next = successorIndex(after: index) else { return }
-        let token = loadToken
+    /// 让系统队列里的预排项等于「按当前模式算出的下一首」。当前曲换了、模式 / 队列变了之后调用。
+    private func refreshSuccessor() {
+        syncCurrentItemIfNeeded()
+        // 允许两种状态：当前曲正在队列里，或极短曲已播完正在等预排项接上
+        guard let current = currentItem,
+              player.currentItem === current || (player.currentItem == nil && successor != nil) else { return }
+        guard let next = successorIndex(after: currentIndex), playOrder[next].url != failedSuccessorURL else {
+            dropSuccessor()
+            handleQueueEmptied()
+            return
+        }
         let url = playOrder[next].url
+        if successor?.url == url {   // 已排的 / 正在创建的就是这首，只是位置可能变了
+            successor?.index = next
+            return
+        }
+        dropSuccessor()
+        let token = planToken
+        successor = Successor(index: next, url: url)
         Task {
             let item = await Task.detached(priority: .userInitiated) { Self.makeItem(at: url) }.value
-            guard token == loadToken else { return }
+            guard token == planToken, let current = currentItem else { return }
             if player.currentItem === current, player.canInsert(item, after: current) {
-                entryIndex[ObjectIdentifier(item)] = next
+                successor?.item = item
                 player.insert(item, after: current)
-            } else if player.currentItem == nil {   // 极短曲：当前项已播完、队列空了，直接接上
-                entryIndex[ObjectIdentifier(item)] = next
+                observeStatus(of: item, asCurrent: false)
+            } else if player.currentItem == nil {   // 极短曲：当前曲已播完、队列空了，直接接上
+                successor?.item = item
                 player.insert(item, after: nil)
+                observeStatus(of: item, asCurrent: false)
                 if isPlaying { player.play() }
             }
+            // 其余情况：期间已经换歌，新计划会自己准备
+        }
+    }
+
+    /// 停掉当前播放、作废所有待播计划与 seek、清空系统队列。
+    private func clearPlayerQueue() {
+        seekToken += 1
+        seeking = false
+        planToken += 1
+        currentItem = nil
+        currentStatusObservation = nil
+        successor = nil
+        successorStatusObservation = nil
+        failedSuccessorURL = nil
+        player.pause()
+        player.removeAllItems()
+    }
+
+    /// 摘掉已排的预排项，作废还在创建的计划。
+    private func dropSuccessor() {
+        planToken += 1
+        successorStatusObservation = nil
+        // 绝不删掉已变成 player.currentItem 的项（remove 正在播放的项等价于 advanceToNextItem）
+        if let item = successor?.item, player.currentItem !== item { player.remove(item) }
+        successor = nil
+    }
+
+    /// 观察 item 的失败状态（方案 §6 最小版：只认 .failed，不把 .unknown 当失败）。
+    private func observeStatus(of item: AVPlayerItem, asCurrent: Bool) {
+        let obs = item.observe(\.status, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.checkFailedItems() }
+        }
+        if asCurrent {
+            currentStatusObservation = obs
+        } else {
+            successorStatusObservation = obs
+        }
+        checkFailedItems()
+    }
+
+    /// 当前曲失败：暂停并清掉系统队列，保留业务队列；预排项失败：摘掉且不打断当前曲。
+    private func checkFailedItems() {
+        if let item = currentItem, item.status == .failed {
+            Self.logger.error("当前曲播放失败: \(String(describing: item.error), privacy: .public)")
+            clearPlayerQueue()
+            isPlaying = false
+            publishNowPlaying()
+            return
+        }
+        if let item = successor?.item, item.status == .failed {
+            Self.logger.error("预排下一首加载失败: \(String(describing: item.error), privacy: .public)")
+            failedSuccessorURL = (item.asset as? AVURLAsset)?.url
+            dropSuccessor()
         }
     }
 
